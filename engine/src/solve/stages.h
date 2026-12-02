@@ -19,6 +19,7 @@ struct BAStats {
   bool ran = false;
   double build_s = 0, solve_s = 0;  // graph construction / optimisation wall time
   size_t vertices = 0, edges = 0;
+  size_t covariances = 0;  // frames whose covariance was computed
   std::string describe() const;
 };
 
@@ -30,11 +31,13 @@ struct BAStats {
 void initTrail(Model& m, int trail);
 // Linear (midpoint) triangulation from the current frame poses. Returns the number of valid
 // landmarks of the trail.
-int triangulateTrail(Model& m, int trail, bool only_invalid);
+// keyframes_only: use only keyframe poses (after a keyframe-only bundle adjustment the other
+// frames are stale).
+int triangulateTrail(Model& m, int trail, bool only_invalid, bool keyframes_only = false);
 
 // Gauss-Newton refinement of each valid landmark with the frame poses held fixed (independent
 // 3x3 problems). Cheap; makes linear triangulations (and warm starts) consistent with the poses.
-void refineLandmarks(Model& m, int trail, int iterations = 5);
+void refineLandmarks(Model& m, int trail, bool keyframes_only = false, int iterations = 5);
 
 // ---- local ----------------------------------------------------------------------------------
 BAStats localBA(Model& m, int trail, int max_iterations);

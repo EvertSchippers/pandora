@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <Eigen/Eigenvalues>
 #include <map>
 
 #include "solve_helpers.h"
@@ -158,6 +159,7 @@ TEST_CASE("a bad annotation stands out in the residual report; outlier tracks ar
   c.frames_per_trail = 40;
   c.tracks_per_frame = 150;
   c.camera_positions = 4;
+  c.annotations_per_trail = 6;  // enough sightings for one wrong click to be identifiable
   c.outlier_ratio = 0.10;
   std::string bad_id;
   const Run r = solveScene("outliers", c, [&](json& p) {
@@ -174,10 +176,11 @@ TEST_CASE("a bad annotation stands out in the residual report; outlier tracks ar
       }
   });
   REQUIRE(r.solution.at("status") == "converged");
-  const auto e = synth::comparePoses(r.solution, r.scene.truth, synth::Gauge::kNone);
+  // shape of the trajectory (the absolute frame hangs on four noisy positions)
+  const auto e = synth::comparePoses(r.solution, r.scene.truth, synth::Gauge::kSimilarity);
   CAPTURE(e.rms_position, e.rms_rotation);
-  REQUIRE(e.rms_position < 0.15);
-  REQUIRE(e.rms_rotation < 0.03);
+  REQUIRE(e.rms_position < 0.04);
+  REQUIRE(e.rms_rotation < 0.006);
   double worst = 0, bad = 0;
   std::string worst_id;
   for (const json& f : r.solution.at("factors")) {
@@ -257,6 +260,15 @@ TEST_CASE("warm start from a previous solution needs far fewer iterations", "[so
   const auto e0 = synth::comparePoses(cold.solution, cold.scene.truth, synth::Gauge::kNone);
   REQUIRE(e.rms_position < e0.rms_position + 0.01);
 
+  // An identity S_world_trail (what the API reports before the first solve) echoed together
+  // with init poses is not mistaken for a warm start: the trails still get aligned.
+  json echoed = cold.scene.problem;
+  feedBack(echoed, runInit(loadProblem(cold.dir + "/problem.json")));
+  for (json& t : echoed["trails"]) REQUIRE(t.at("S_world_trail").at("s") == 1.0);
+  const json first = runSolve(parseProblem(echoed, cold.dir));
+  REQUIRE(first.at("status") == "converged");
+  REQUIRE(synth::comparePoses(first, cold.scene.truth, synth::Gauge::kNone).rms_position < e0.rms_position + 0.02);
+
   // warm_start = false ignores the supplied S_world_trail / object poses and still gets there
   problem["options"]["warm_start"] = false;
   const json redo = runSolve(parseProblem(problem, cold.dir));
@@ -310,6 +322,40 @@ TEST_CASE("output is deterministic for a given problem and thread count", "[solv
   const Run a = solveScene("deterministic", c);
   const json b = runSolve(loadProblem(a.dir + "/problem.json"));
   REQUIRE(withoutTiming(a.solution) == withoutTiming(b));
+}
+
+TEST_CASE("optional pose covariances", "[solve]") {
+  synth::SceneConfig c;
+  c.trails = 1;
+  c.frames_per_trail = 30;
+  c.tracks_per_frame = 120;
+  c.camera_positions = 3;
+  const Run r = solveScene("covariance", c, [](json& p) { p["options"]["compute_covariance"] = true; });
+  REQUIRE(r.solution.at("status") == "converged");
+  int with = 0;
+  double near = 0, far = 0;
+  for (const json& f : r.solution.at("frames")) {
+    if (!f.contains("covariance")) continue;  // the central (gauge) frame has none
+    ++with;
+    const auto cov = f.at("covariance").get<std::vector<double>>();
+    REQUIRE(cov.size() == 36);
+    Eigen::Map<const Eigen::Matrix<double, 6, 6, Eigen::RowMajor>> C(cov.data());
+    REQUIRE((C - C.transpose()).norm() < 1e-9 * (1.0 + C.norm()));
+    Eigen::SelfAdjointEigenSolver<Eigen::Matrix<double, 6, 6>> es(0.5 * (C + C.transpose()));
+    REQUIRE(es.eigenvalues().minCoeff() > 0);
+    // plausible size: rotation better than 0.6 deg, position better than half a trail unit
+    for (int k = 0; k < 3; ++k) REQUIRE(std::sqrt(C(k, k)) < 0.01);
+    for (int k = 3; k < 6; ++k) REQUIRE(std::sqrt(C(k, k)) < 0.5);
+    const int index = f.at("index").get<int>();
+    if (index == 14 || index == 16) near += C.block<3, 3>(3, 3).trace();
+    if (index == 0 || index == 29) far += C.block<3, 3>(3, 3).trace();
+  }
+  REQUIRE(with == 29);
+  // uncertainty relative to the central frame grows with the distance from it
+  REQUIRE(far > near);
+  // and it is absent unless asked for
+  const Run plain = solveScene("covariance_off", c);
+  for (const json& f : plain.solution.at("frames")) REQUIRE_FALSE(f.contains("covariance"));
 }
 
 TEST_CASE("degenerate inputs do not crash", "[solve]") {

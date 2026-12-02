@@ -12,7 +12,7 @@ inline nlohmann::json vecJson(const Vec3& v) { return nlohmann::json::array({v.x
 
 inline Vec3 unitField(const nlohmann::json& j, const char* name) {
   Vec3 d = fieldVec3(j, name);
-  if (!(d.norm() > 1e-9))
+  if (!(d.norm() > 1e-9) || !std::isfinite(d.norm()))
     throw ProblemError(std::string("geometry field '") + name + "' must be a non-zero vector");
   return d.normalized();
 }

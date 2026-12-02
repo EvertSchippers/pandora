@@ -7,6 +7,17 @@
 // Prints one JSON object with the timings of a cold solve and of a warm re-solve (previous
 // solution fed back, one annotation added). With --budget-* the exit code is 3 when a budget is
 // exceeded, so CI can fail on regressions.
+//
+// Measured 2026-12-02 on a shared 4-core VM (other jobs running, load average 2-4), Release
+// build, 3000 frames x 500 live tracks (1 487 749 track observations), equirect_360, --threads 2:
+//
+//   --keyframe-stride 0   cold 44.8 s (init 0.9, local 31.4, global 12.4)   warm 10.7 s
+//                         rms position error 0.073 m, max 0.19 m
+//   --keyframe-stride 4   cold 14.3 s (init 0.9, local 6.5, global 6.9)     warm  4.3 s
+//                         rms position error 0.114 m, max 0.43 m
+//
+// The budgets proposed in the issue (cold < 60 s, warm < 5 s) are met with keyframe_stride 4;
+// with every frame as a keyframe the cold budget is met and the warm one is not.
 #include <chrono>
 #include <filesystem>
 #include <fstream>

@@ -264,13 +264,10 @@ TEST_CASE("track_bearing: analytic Jacobian, zero at truth, chord for a known er
   REQUIRE_THAT(std::sqrt(e.chi2()), WithinAbs(2 * std::sin(alpha / 2) / sigma, 1e-9));
 
   // Jacobians vs central differences through the vertices' oplus
-  double jac_frame[18], jac_lm[9];
   g2o::JacobianWorkspace ws;
   ws.updateSize(&e);
   ws.allocate();
   e.linearizeOplus(ws);
-  (void)jac_frame;
-  (void)jac_lm;
   const double h = 1e-6;
   auto numeric = [&](g2o::OptimizableGraph::Vertex* v, int dim) {
     Eigen::MatrixXd J(3, dim);
@@ -293,6 +290,6 @@ TEST_CASE("track_bearing: analytic Jacobian, zero at truth, chord for a known er
     return J;
   };
   const Eigen::MatrixXd nf = numeric(&fv, 6), nl = numeric(&lm, 3);
-  REQUIRE((e.jacobianOplusXi() - nf).norm() < 1e-6 * std::max(1.0, nf.norm()));
-  REQUIRE((e.jacobianOplusXj() - nl).norm() < 1e-6 * std::max(1.0, nl.norm()));
+  REQUIRE((e.frameJacobian() - nf).norm() < 1e-6 * std::max(1.0, nf.norm()));
+  REQUIRE((e.landmarkJacobian() - nl).norm() < 1e-6 * std::max(1.0, nl.norm()));
 }

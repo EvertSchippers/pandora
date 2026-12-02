@@ -50,7 +50,8 @@ Vec3 fieldVec3(const json& j, const char* name) {
 Vec3 fieldBearing(const json& j, const char* name) {
   Vec3 b = fieldVec3(j, name);
   const double n = b.norm();
-  if (!(n > 1e-9)) throw ProblemError(std::string("field '") + name + "' must be a non-zero vector");
+  if (!(n > 1e-9) || !std::isfinite(n))
+    throw ProblemError(std::string("field '") + name + "' must be a non-zero vector of finite length");
   return b / n;
 }
 

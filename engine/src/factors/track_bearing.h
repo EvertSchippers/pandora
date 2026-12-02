@@ -15,6 +15,10 @@ class TrackBearingEdge final
   TrackBearingEdge(FrameVertex* frame, LandmarkVertex* landmark, const Vec3& bearing, double sigma);
   void computeError() override;
   void linearizeOplus() override;
+  using g2o::BaseBinaryEdge<3, Vec3, FrameVertex, LandmarkVertex>::linearizeOplus;
+  // Jacobians of the last linearisation (tests)
+  Eigen::Matrix<double, 3, 6> frameJacobian() const { return _jacobianOplusXi; }
+  Mat3 landmarkJacobian() const { return _jacobianOplusXj; }
   bool read(std::istream&) override { return false; }
   bool write(std::ostream&) const override { return false; }
   EIGEN_MAKE_ALIGNED_OPERATOR_NEW

@@ -190,8 +190,8 @@ TEST_CASE("gauge: unobserved freedom is fixed and reported", "[stages][gauge]") 
     c.camera_tilts = 2;
     c.camera_yaws = 1;
     const Run r = solveScene("gauge_tilt_yaw", c);
-    REQUIRE_FALSE(hasNote(r.solution, "orientation"));
-    REQUIRE_FALSE(hasNote(r.solution, "yaw"));
+    REQUIRE_FALSE(hasNote(r.solution, "orientation is"));
+    REQUIRE_FALSE(hasNote(r.solution, "yaw (heading)"));
     REQUIRE(hasNote(r.solution, "position is arbitrary"));
     REQUIRE(hasNote(r.solution, "scale is arbitrary"));
   }

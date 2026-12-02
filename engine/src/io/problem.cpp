@@ -57,7 +57,7 @@ Vec3 vec3From(const json& v, const std::string& what) {
 Mat3 rotationFrom(const json& v, const std::string& what) {
   if (!v.is_array() || v.size() != 4) bad(what, "must be a quaternion [w,x,y,z]");
   Quat q(number(v[0], what), number(v[1], what), number(v[2], what), number(v[3], what));
-  if (!(q.norm() > 1e-6)) bad(what, "quaternion must be non-zero");
+  if (!(q.norm() > 1e-6) || !std::isfinite(q.norm())) bad(what, "quaternion must be non-zero and of finite norm");
   return q.normalized().toRotationMatrix();
 }
 
@@ -189,6 +189,7 @@ Problem parseProblem(const json& j, const std::string& base_dir) {
       r.R = rotationFrom(member(rj, "q", rw), rw + ".q");
       r.t_dir = vec3From(member(rj, "t_dir", rw), rw + ".t_dir");
       const double n = r.t_dir.norm();
+      if (!std::isfinite(n)) bad(rw + ".t_dir", "must have a finite norm");
       r.t_dir = n > 1e-6 ? Vec3(r.t_dir / n) : Vec3(Vec3::Zero());
       t.relative_poses.push_back(r);
     }

@@ -97,7 +97,7 @@ bool stageLocal(Model& m, const Reporter& rep, bool skip_warm, std::vector<BASta
     try {
       if (!(skip_warm && m.trails[t].warm)) {
         stats[t] = localBA(m, t, m.options.max_iterations);
-        triangulateTrail(m, t, true);
+        triangulateTrail(m, t, true, m.options.keyframe_stride > 1);
       }
     } catch (...) {
 #pragma omp critical(pandora_error)
@@ -207,9 +207,9 @@ json runInit(const Problem& problem, const RunHooks& hooks) {
                 {"initial_chi2", chi0},
                 {"final_chi2", chi1},
                 {"time_s", clock.seconds()},
-                {"message", "trail-local initialisation (init + per-trail bundle adjustment)"}}},
-              {"gauge_notes", json::array({"init: poses are trail-local (central frame = identity, mean consecutive "
-                                           "baseline = 1); S_world_trail is not estimated"})},
+                {"message", "trail-local initialisation: per trail, central frame = identity and mean consecutive "
+                            "baseline = 1 after init, then per-trail bundle adjustment; S_world_trail is not estimated"}}},
+              {"gauge_notes", json::array()},
               {"trails", trailsJson(m)},
               {"frames", framesJson(m)},
               {"objects", json::array()},
@@ -227,7 +227,6 @@ json runSolve(const Problem& problem, const RunHooks& hooks) {
   const bool stride = m.options.keyframe_stride > 1;
 
   stageInit(m, rep);
-  const std::vector<Pose> before_ba = snapshotPoses(m);
   std::vector<BAStats> local;
   stageLocal(m, rep, true, local);
   const std::vector<Pose> after_local = snapshotPoses(m);
@@ -246,13 +245,15 @@ json runSolve(const Problem& problem, const RunHooks& hooks) {
   };
   BAStats global = globalBA(m, gauge, m.options.max_iterations, on_iter);
   rep.diag("global: " + global.describe());
+  if (m.options.compute_covariance)
+    rep.diag("covariance computed for " + std::to_string(global.covariances) + " of " +
+             std::to_string(m.frames.size()) + " frames");
   if (stride) {
     reseedNonKeyframes(m, after_local);
     rep.progress("global", kGlobal0 + (kReport0 - kGlobal0) * 0.8, "pose-only refinement of non-keyframes");
     const BAStats refine = refineNonKeyframes(m, m.options.max_iterations);
     rep.diag("non-keyframe refinement: " + refine.describe());
   }
-  (void)before_ba;
 
   rep.progress("report", kReport0, "computing residuals");
   bool finite = std::isfinite(global.final_chi2);

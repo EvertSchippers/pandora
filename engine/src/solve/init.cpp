@@ -25,38 +25,62 @@ struct Link {
 
 }  // namespace
 
-int triangulateTrail(Model& m, int trail, bool only_invalid) {
+namespace {
+
+struct Ray {
+  Vec3 origin, direction;
+};
+
+// angle between a ray and the direction from its origin to X
+double rayError(const Ray& r, const Vec3& X) {
+  const Vec3 d = X - r.origin;
+  return std::atan2(r.direction.cross(d).norm(), r.direction.dot(d));
+}
+
+// Midpoint triangulation with trimming: rays further than `gate` (rad) from the solution are
+// dropped and the point is re-solved. Outlier track observations must not poison a landmark.
+bool robustTriangulate(std::vector<Ray>& rays, double gate, Vec3& X) {
+  for (int it = 0; it < 5; ++it) {
+    RayAccumulator acc;
+    for (const Ray& r : rays) acc.add(r.origin, r.direction);
+    if (!acc.solve(X)) return false;
+    double worst = 0;
+    for (const Ray& r : rays) worst = std::max(worst, rayError(r, X));
+    if (worst <= gate) return true;
+    // drop the worst rays (everything beyond half of the worst error, but never all)
+    const double cut = std::max(gate, 0.5 * worst);
+    std::vector<Ray> kept;
+    for (const Ray& r : rays)
+      if (rayError(r, X) <= cut) kept.push_back(r);
+    if (kept.size() < 2 || kept.size() == rays.size()) return false;
+    rays.swap(kept);
+  }
+  return false;
+}
+
+}  // namespace
+
+int triangulateTrail(Model& m, int trail, bool only_invalid, bool keyframes_only) {
   TrailEntry& t = m.trails[trail];
+  const double gate = std::max(0.03, 10.0 * m.options.track_sigma_rad);
   int valid = 0;
+  std::vector<Ray> rays;
   for (int li : t.landmarks) {
     LandmarkEntry& lm = m.landmarks[li];
     if (only_invalid && lm.valid) {
       ++valid;
       continue;
     }
-    RayAccumulator acc;
+    rays.clear();
     for (uint32_t k = lm.obs_begin; k < lm.obs_end; ++k) {
       const size_t rec = m.landmark_obs[k];
       const FrameEntry& f = m.frames[m.frameByIndex(m.tracks[rec].frame_index)];
-      if (!f.has_pose) continue;
+      if (!f.has_pose || (keyframes_only && !f.keyframe)) continue;
       const FrameState& s = f.v->estimate();
-      acc.add(s.t, s.R * m.bearing(rec));
+      rays.push_back({s.t, s.R * m.bearing(rec)});
     }
     Vec3 X;
-    lm.valid = acc.solve(X);
-    if (lm.valid) {
-      // cheirality: the point must be in front of (most of) its cameras
-      int front = 0, total = 0;
-      for (uint32_t k = lm.obs_begin; k < lm.obs_end; ++k) {
-        const size_t rec = m.landmark_obs[k];
-        const FrameEntry& f = m.frames[m.frameByIndex(m.tracks[rec].frame_index)];
-        if (!f.has_pose) continue;
-        const FrameState& s = f.v->estimate();
-        ++total;
-        if ((X - s.t).dot(s.R * m.bearing(rec)) > 0) ++front;
-      }
-      lm.valid = front * 2 > total;
-    }
+    lm.valid = robustTriangulate(rays, gate, X);  // survivors are all in front (error < gate)
     if (lm.valid) {
       lm.v->setEstimate(X);
       ++valid;
@@ -65,7 +89,7 @@ int triangulateTrail(Model& m, int trail, bool only_invalid) {
   return valid;
 }
 
-void refineLandmarks(Model& m, int trail, int iterations) {
+void refineLandmarks(Model& m, int trail, bool keyframes_only, int iterations) {
   TrailEntry& t = m.trails[trail];
   const double sigma = m.options.track_sigma_rad, huber = m.options.huber_delta;
   for (int li : t.landmarks) {
@@ -78,7 +102,7 @@ void refineLandmarks(Model& m, int trail, int iterations) {
       for (uint32_t k = lm.obs_begin; k < lm.obs_end; ++k) {
         const size_t rec = m.landmark_obs[k];
         const FrameEntry& f = m.frames[m.frameByIndex(m.tracks[rec].frame_index)];
-        if (!f.has_pose) continue;
+        if (!f.has_pose || (keyframes_only && !f.keyframe)) continue;
         const FrameState& s = f.v->estimate();
         const Vec3 p = s.R.transpose() * (X - s.t);
         const double n = std::max(p.norm(), 1e-12);
@@ -120,8 +144,10 @@ void initTrail(Model& m, int trail) {
       }
     }
     frame(c).v->setPose(Pose());
-    const int valid = triangulateTrail(m, trail, false);
-    refineLandmarks(m, trail);
+    // With keyframes, landmarks are what the keyframe bundle adjustment would make of them.
+    const bool kf_only = m.options.keyframe_stride > 1;
+    const int valid = triangulateTrail(m, trail, false, kf_only);
+    refineLandmarks(m, trail, kf_only);
     t.init_message = "poses supplied, " + std::to_string(valid) + "/" + std::to_string(t.landmarks.size()) +
                      " landmarks triangulated";
     return;
@@ -147,7 +173,13 @@ void initTrail(Model& m, int trail) {
     const FrameEntry& f = frame(pos);
     for (size_t rec = f.obs_begin; rec < f.obs_end; ++rec) {
       const int l = m.record_landmark[rec];
-      if (l >= 0) acc[l].add(C[pos], R[pos] * m.bearing(rec));
+      if (l < 0) continue;
+      RayAccumulator& a = acc[l];
+      const Vec3 w = R[pos] * m.bearing(rec);
+      // once a landmark is established, a ray that misses it by far is an outlier observation
+      Vec3 X;
+      if (a.n >= 3 && a.solve(X) && rayError(Ray{C[pos], w}, X) > 0.08) continue;
+      a.add(C[pos], w);
     }
   };
 

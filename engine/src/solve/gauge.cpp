@@ -98,7 +98,6 @@ GaugeFix analyseGauge(Model& m) {
   }
 
   std::set<ParamBlock*> fully_free;
-  std::vector<std::string> loose_trails;
   for (TrailEntry& t : m.trails) {
     ParamBlock* p = t.S.get();
     if (!H.count(p)) continue;

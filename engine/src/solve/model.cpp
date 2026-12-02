@@ -49,7 +49,11 @@ Model::Model(const Problem& problem, bool build_factors) : options(problem.optio
     t.S->setId(next_vertex_id_++);
     t.S->label = "trail " + tin.id;
     t.S->setToOriginImpl();
-    const bool use_S = tin.S_world_trail && options.warm_start;
+    // An exact identity is what a caller echoes before anything was solved (the API reports
+    // unsolved trails with an identity S_world_trail): not a warm start.
+    const bool identity_S = tin.S_world_trail && tin.S_world_trail->R.isIdentity(0.0) &&
+                            tin.S_world_trail->t.isZero(0.0) && tin.S_world_trail->s == 1.0;
+    const bool use_S = tin.S_world_trail && options.warm_start && !identity_S;
     if (use_S) t.S->setSim3(*tin.S_world_trail);
     t.has_S = use_S;
     t.relative_poses = tin.relative_poses;
@@ -144,7 +148,9 @@ Model::Model(const Problem& problem, bool build_factors) : options(problem.optio
     o.v->setId(next_vertex_id_++);
     o.v->label = "object " + oin.id;
     o.v->setToOriginImpl();
-    const bool use_pose = oin.T_world_object && (options.warm_start || oin.fixed);
+    const bool identity_pose =
+        oin.T_world_object && oin.T_world_object->R.isIdentity(0.0) && oin.T_world_object->t.isZero(0.0);
+    const bool use_pose = oin.T_world_object && (oin.fixed || (options.warm_start && !identity_pose));
     if (use_pose) o.v->setPose(*oin.T_world_object);
     o.has_pose = use_pose;
     o.v->setFixed(o.fixed);

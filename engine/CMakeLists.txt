@@ -8,7 +8,7 @@ project(pandora_engine VERSION 0.1.0 LANGUAGES C CXX)
 
 option(PANDORA_BUILD_TESTS "Build tests, the synthetic scene generator CLI and the benchmark" ON)
 option(PANDORA_LTO "Link-time optimisation for the engine targets" ON)
-option(PANDORA_STATIC "Link libstdc++/libgcc statically (self-contained binary)" ON)
+option(PANDORA_STATIC "Link fully statically: one self-contained binary for a slim runtime image" ON)
 option(PANDORA_SANITIZE "Build everything with ASan + UBSan" OFF)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
@@ -68,7 +68,11 @@ add_library(pandora_core OBJECT
   ${PANDORA_FEATURE_SOURCES}
 )
 target_include_directories(pandora_core PUBLIC src)
-target_link_libraries(pandora_core PUBLIC core Eigen3::Eigen nlohmann_json::nlohmann_json OpenMP::OpenMP_CXX)
+target_link_libraries(pandora_core PUBLIC core Eigen3::Eigen nlohmann_json::nlohmann_json)
+# OpenMP through the compiler driver flag (not the imported target, which names libgomp.so by
+# path and would defeat -static).
+target_compile_options(pandora_core PUBLIC ${OpenMP_CXX_FLAGS})
+target_link_options(pandora_core PUBLIC ${OpenMP_CXX_FLAGS})
 target_compile_options(pandora_core PRIVATE -Wall -Wextra -Wno-unused-parameter
   $<$<CXX_COMPILER_ID:GNU>:-Wno-dangling-reference>)
 
@@ -76,7 +80,7 @@ function(pandora_executable name)
   add_executable(${name} ${ARGN})
   target_link_libraries(${name} PRIVATE pandora_core)
   if(PANDORA_STATIC AND NOT PANDORA_SANITIZE)
-    target_link_options(${name} PRIVATE -static-libstdc++ -static-libgcc)
+    target_link_options(${name} PRIVATE -static)
   endif()
 endfunction()
 

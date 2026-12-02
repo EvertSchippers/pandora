@@ -1,3 +1,4 @@
+#include <g2o/core/batch_stats.h>
 #include <g2o/core/block_solver.h>
 #include <g2o/core/hyper_graph_action.h>
 #include <g2o/core/optimization_algorithm_levenberg.h>
@@ -101,6 +102,20 @@ std::unique_ptr<Factor> makeGaugePrior(ParamBlock* vertex, const Eigen::MatrixXd
 // ---- one optimisation run -------------------------------------------------------------------
 namespace {
 
+// BlockSolverX that can also return marginal covariances of pose vertices with the landmarks
+// marginalised out (g2o's own computeMarginals inverts H_pp only, i.e. it treats the landmarks
+// as known).
+class MarginalBlockSolverX final : public g2o::BlockSolverX {
+ public:
+  using g2o::BlockSolverX::BlockSolverX;
+  bool poseMarginals(g2o::SparseBlockMatrix<g2o::MatrixX>& spinv, const std::vector<std::pair<int, int>>& blocks) {
+    // rebuild the (undamped) normal equations and their Schur complement at the current estimate
+    buildSystem();  // (its return value carries no information in g2o)
+    if (!solve()) return false;
+    return _linearSolver->solvePattern(spinv, blocks, _doSchur ? *_Hschur : *_Hpp);
+  }
+};
+
 class IterationAction final : public g2o::HyperGraphAction {
  public:
   IterationAction(int max_iterations, const StageProgress* progress, double gain_tolerance)
@@ -140,16 +155,20 @@ class Stage {
  public:
   enum class Blocks { k6x3, kDynamic };
 
-  explicit Stage(Blocks blocks) : t_created_(wallTime()) {
+  explicit Stage(Blocks blocks, double initial_lambda = 0) : t_created_(wallTime()) {
     std::unique_ptr<g2o::Solver> solver;
     if (blocks == Blocks::k6x3) {
       auto linear = std::make_unique<g2o::LinearSolverEigen<g2o::BlockSolver_6_3::PoseMatrixType>>();
       solver = std::make_unique<g2o::BlockSolver_6_3>(std::move(linear));
     } else {
       auto linear = std::make_unique<g2o::LinearSolverEigen<g2o::BlockSolverX::PoseMatrixType>>();
-      solver = std::make_unique<g2o::BlockSolverX>(std::move(linear));
+      auto dynamic = std::make_unique<MarginalBlockSolverX>(std::move(linear));
+      marginal_solver_ = dynamic.get();
+      solver = std::move(dynamic);
     }
-    algorithm_ = std::make_unique<g2o::OptimizationAlgorithmLevenberg>(std::move(solver));
+    auto lm = std::make_unique<g2o::OptimizationAlgorithmLevenberg>(std::move(solver));
+    if (initial_lambda > 0) lm->setUserLambdaInit(initial_lambda);
+    algorithm_ = std::move(lm);
     optimizer_.setAlgorithm(algorithm_.get());
     optimizer_.setVerbose(false);
   }
@@ -157,7 +176,7 @@ class Stage {
   ~Stage() {
     // Vertices outlive the stage: drop their links to the edges that die here.
     for (ParamBlock* p : blocks_) p->detachFromGraph();
-    for (auto& [v, was_fixed] : fixed_backup_) v->setFixed(was_fixed);
+    for (auto it = fixed_backup_.rbegin(); it != fixed_backup_.rend(); ++it) it->first->setFixed(it->second);
     optimizer_.clear();
     optimizer_.setAlgorithm(nullptr);
   }
@@ -221,7 +240,18 @@ class Stage {
     IterationAction action(max_iterations, progress, gain_tolerance);
     optimizer_.setForceStopFlag(&action.stop);
     optimizer_.addPostIterationAction(&action);
+    if (std::getenv("PANDORA_PROFILE")) optimizer_.setComputeBatchStatistics(true);
     const int done = optimizer_.optimize(max_iterations);
+    if (std::getenv("PANDORA_PROFILE")) {
+      double lin = 0, quad = 0, schur = 0, solve = 0, upd = 0, res = 0;
+      for (const auto& b : optimizer_.batchStatistics()) {
+        lin += b.timeLinearize; quad += b.timeQuadraticForm; schur += b.timeSchurComplement;
+        solve += b.timeLinearSolver + b.timeNumericDecomposition + b.timeSymbolicDecomposition;
+        upd += b.timeUpdate; res += b.timeResiduals;
+      }
+      std::fprintf(stderr, "profile: residuals %.2f linearize %.2f quadform %.2f schur %.2f linsolve %.2f update %.2f\n",
+                   res, lin, quad, schur, solve, upd);
+    }
     optimizer_.removePostIterationAction(&action);
     optimizer_.setForceStopFlag(nullptr);
     optimizer_.computeActiveErrors();
@@ -232,6 +262,32 @@ class Stage {
     if (!std::isfinite(st.final_chi2)) st.converged = false;
     st.solve_s = wallTime() - t_solve;
     return st;
+  }
+
+  // 6x6 marginal covariance of T_trail_frame (tangent [rotation, translation]) for every frame
+  // that took part in the last run. Returns the number of frames filled in.
+  size_t computeFrameCovariances(Model& m) {
+    if (!marginal_solver_) return 0;
+    std::vector<std::pair<int, int>> blocks;
+    std::vector<FrameEntry*> owners;
+    for (FrameEntry& f : m.frames) {
+      if (!has(f.v.get()) || f.v->fixed() || f.v->hessianIndex() < 0) continue;
+      blocks.emplace_back(f.v->hessianIndex(), f.v->hessianIndex());
+      owners.push_back(&f);
+    }
+    if (blocks.empty()) return 0;
+    g2o::SparseBlockMatrix<g2o::MatrixX> spinv;
+    if (!marginal_solver_->poseMarginals(spinv, blocks)) return 0;
+    size_t filled = 0;
+    for (size_t i = 0; i < owners.size(); ++i) {
+      const g2o::MatrixX* b = spinv.block(blocks[i].first, blocks[i].second);
+      if (!b || b->rows() != 6 || b->cols() != 6 || !b->allFinite()) continue;
+      owners[i]->covariance.resize(36);
+      for (int r = 0; r < 6; ++r)
+        for (int c = 0; c < 6; ++c) owners[i]->covariance[r * 6 + c] = (*b)(r, c);
+      ++filled;
+    }
+    return filled;
   }
 
   g2o::SparseOptimizer& optimizer() { return optimizer_; }
@@ -245,7 +301,15 @@ class Stage {
   std::vector<std::pair<g2o::OptimizableGraph::Vertex*, bool>> fixed_backup_;
   std::vector<ParamBlock*> blocks_;
   double t_created_;
+  MarginalBlockSolverX* marginal_solver_ = nullptr;
 };
+
+// Initial Levenberg-Marquardt damping. g2o's default (1e-5 * largest Hessian diagonal) is far
+// above the curvature of the long-wavelength modes of a long trail (drift) and costs ~10 extra
+// iterations while it decays; LM still raises the damping by itself when a step is rejected.
+constexpr double kLocalInitialLambda = 0.1;    // from the init stage: rough start
+constexpr double kGlobalInitialLambda = 0.01;  // after local BA / warm start: close to the optimum
+constexpr double kLocalGainTolerance = 1e-4;   // relative chi2 decrease per iteration (global: 1e-6)
 
 // Adds the keyframes (or all frames), valid landmarks and track edges of one trail.
 // Returns the number of track edges.
@@ -297,17 +361,18 @@ std::unique_ptr<Factor> trailScaleGauge(Model& m, int trail, bool keyframes_only
 BAStats localBA(Model& m, int trail, int max_iterations) {
   TrailEntry& t = m.trails[trail];
   const bool kf_only = m.options.keyframe_stride > 1;
-  Stage stage(Stage::Blocks::k6x3);
+  Stage stage(Stage::Blocks::k6x3, kLocalInitialLambda);
   if (addTrailTracks(stage, m, trail, kf_only) == 0) return {};
   stage.setFixed(m.frames[t.frames[t.central]].v.get(), true);
   auto gauge = trailScaleGauge(m, trail, kf_only);
   if (gauge) stage.addFactor(gauge.get(), 0.0);
-  return stage.run(max_iterations);
+  // The joint optimisation follows and polishes: stop the per-trail adjustment a little earlier.
+  return stage.run(max_iterations, nullptr, kLocalGainTolerance);
 }
 
 BAStats globalBA(Model& m, GaugeFix& gauge, int max_iterations, const StageProgress& progress) {
   const bool kf_only = m.options.keyframe_stride > 1;
-  Stage stage(Stage::Blocks::kDynamic);
+  Stage stage(Stage::Blocks::kDynamic, kGlobalInitialLambda);
   std::vector<std::unique_ptr<Factor>> scale_gauges;
   for (size_t ti = 0; ti < m.trails.size(); ++ti) {
     TrailEntry& t = m.trails[ti];
@@ -328,11 +393,23 @@ BAStats globalBA(Model& m, GaugeFix& gauge, int max_iterations, const StageProgr
   }
   for (auto& p : gauge.priors) stage.addFactor(p.get(), 0.0);
   for (auto* v : gauge.fixed) stage.setFixed(v, true);
-  return stage.run(max_iterations, &progress);
+  BAStats st = stage.run(max_iterations, &progress);
+  if (m.options.compute_covariance && st.ran) st.covariances = stage.computeFrameCovariances(m);
+  return st;
 }
 
 BAStats refineNonKeyframes(Model& m, int max_iterations) {
   Stage stage(Stage::Blocks::k6x3);
+  // Only landmarks that took part in the keyframe bundle adjustment (>= 2 keyframe sightings)
+  // are trustworthy; the others still sit where the init stage triangulated them.
+  std::vector<char> adjusted(m.landmarks.size(), 0);
+  for (size_t l = 0; l < m.landmarks.size(); ++l) {
+    const LandmarkEntry& lm = m.landmarks[l];
+    int count = 0;
+    for (uint32_t k = lm.obs_begin; k < lm.obs_end && count < 2; ++k)
+      if (m.frames[m.frameByIndex(m.tracks[m.landmark_obs[k]].frame_index)].keyframe) ++count;
+    adjusted[l] = lm.valid && count >= 2;
+  }
   size_t free_frames = 0;
   for (FrameEntry& f : m.frames) {
     if (f.keyframe || !f.has_pose) continue;
@@ -340,7 +417,7 @@ BAStats refineNonKeyframes(Model& m, int max_iterations) {
     stage.addVertex(f.v.get());
     for (size_t rec = f.obs_begin; rec < f.obs_end; ++rec) {
       const int l = m.record_landmark[rec];
-      if (l < 0 || !m.landmarks[l].valid) continue;
+      if (l < 0 || !adjusted[l]) continue;
       LandmarkVertex* lv = m.landmarks[l].v.get();
       if (!stage.has(lv)) {
         stage.addVertex(lv);

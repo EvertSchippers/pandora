@@ -1,0 +1,857 @@
+{
+  "$defs": {
+    "factor": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/factor_camera_position"
+        },
+        {
+          "$ref": "#/$defs/factor_camera_tilt"
+        },
+        {
+          "$ref": "#/$defs/factor_camera_yaw"
+        },
+        {
+          "$ref": "#/$defs/factor_cylinder_silhouette"
+        },
+        {
+          "$ref": "#/$defs/factor_edge_line"
+        },
+        {
+          "$ref": "#/$defs/factor_level_prior"
+        },
+        {
+          "$ref": "#/$defs/factor_motion_smoothness_prior"
+        },
+        {
+          "$ref": "#/$defs/factor_plane_point"
+        },
+        {
+          "$ref": "#/$defs/factor_point_feature"
+        },
+        {
+          "$ref": "#/$defs/factor_scale_distance"
+        },
+        {
+          "$ref": "#/$defs/factor_yaw_walk_prior"
+        }
+      ]
+    },
+    "factor_camera_position": {
+      "description": "observed camera centre in world",
+      "properties": {
+        "frame": {
+          "description": "frame id",
+          "type": "string"
+        },
+        "id": {
+          "description": "echoed in the solution",
+          "type": "string"
+        },
+        "position": {
+          "$ref": "#/$defs/vec3",
+          "description": "camera centre in world (m)"
+        },
+        "sigma": {
+          "description": "standard deviation (m)",
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        "type": {
+          "const": "camera_position"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "frame",
+        "position",
+        "sigma"
+      ],
+      "type": "object"
+    },
+    "factor_camera_tilt": {
+      "description": "observed camera pitch and roll",
+      "properties": {
+        "frame": {
+          "description": "frame id",
+          "type": "string"
+        },
+        "id": {
+          "description": "echoed in the solution",
+          "type": "string"
+        },
+        "pitch": {
+          "description": "pitch (rad), forward axis above the horizon is positive",
+          "type": "number"
+        },
+        "roll": {
+          "description": "roll (rad), right side down is positive",
+          "type": "number"
+        },
+        "sigma": {
+          "description": "standard deviation (rad)",
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        "type": {
+          "const": "camera_tilt"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "frame",
+        "pitch",
+        "roll",
+        "sigma"
+      ],
+      "type": "object"
+    },
+    "factor_camera_yaw": {
+      "description": "observed camera yaw",
+      "properties": {
+        "frame": {
+          "description": "frame id",
+          "type": "string"
+        },
+        "id": {
+          "description": "echoed in the solution",
+          "type": "string"
+        },
+        "sigma": {
+          "description": "standard deviation (rad)",
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        "type": {
+          "const": "camera_yaw"
+        },
+        "yaw": {
+          "description": "yaw (rad)",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "frame",
+        "yaw",
+        "sigma"
+      ],
+      "type": "object"
+    },
+    "factor_cylinder_silhouette": {
+      "description": "two observed bearings on a silhouette edge of a cylinder of an object",
+      "properties": {
+        "bearing_end": {
+          "$ref": "#/$defs/vec3",
+          "description": "observed unit bearing of another point on the same silhouette edge"
+        },
+        "bearing_start": {
+          "$ref": "#/$defs/vec3",
+          "description": "observed unit bearing of one point on the silhouette"
+        },
+        "feature": {
+          "description": "id of a cylinder_silhouette feature",
+          "type": "string"
+        },
+        "frame": {
+          "description": "frame id",
+          "type": "string"
+        },
+        "id": {
+          "description": "echoed in the solution",
+          "type": "string"
+        },
+        "sigma": {
+          "description": "angular standard deviation of each bearing (rad)",
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        "type": {
+          "const": "cylinder_silhouette"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "frame",
+        "feature",
+        "bearing_start",
+        "bearing_end",
+        "sigma"
+      ],
+      "type": "object"
+    },
+    "factor_edge_line": {
+      "description": "two observed bearings on a 3D line of an object",
+      "properties": {
+        "bearing_end": {
+          "$ref": "#/$defs/vec3",
+          "description": "observed unit bearing of another point on the edge"
+        },
+        "bearing_start": {
+          "$ref": "#/$defs/vec3",
+          "description": "observed unit bearing of one point on the edge"
+        },
+        "feature": {
+          "description": "id of an edge_line feature",
+          "type": "string"
+        },
+        "frame": {
+          "description": "frame id",
+          "type": "string"
+        },
+        "id": {
+          "description": "echoed in the solution",
+          "type": "string"
+        },
+        "sigma": {
+          "description": "angular standard deviation of each bearing (rad)",
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        "type": {
+          "const": "edge_line"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "frame",
+        "feature",
+        "bearing_start",
+        "bearing_end",
+        "sigma"
+      ],
+      "type": "object"
+    },
+    "factor_level_prior": {
+      "description": "camera is level: pitch = roll = 0",
+      "properties": {
+        "frame": {
+          "description": "frame id",
+          "type": "string"
+        },
+        "id": {
+          "description": "echoed in the solution",
+          "type": "string"
+        },
+        "sigma": {
+          "description": "standard deviation (rad)",
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        "type": {
+          "const": "level_prior"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "frame",
+        "sigma"
+      ],
+      "type": "object"
+    },
+    "factor_motion_smoothness_prior": {
+      "description": "constant velocity over three frames of one trail",
+      "properties": {
+        "frame_a": {
+          "description": "frame id",
+          "type": "string"
+        },
+        "frame_b": {
+          "description": "frame id",
+          "type": "string"
+        },
+        "frame_c": {
+          "description": "frame id",
+          "type": "string"
+        },
+        "id": {
+          "description": "echoed in the solution",
+          "type": "string"
+        },
+        "sigma": {
+          "description": "standard deviation (trail units)",
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        "type": {
+          "const": "motion_smoothness_prior"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "frame_a",
+        "frame_b",
+        "frame_c",
+        "sigma"
+      ],
+      "type": "object"
+    },
+    "factor_plane_point": {
+      "description": "a point of one object lies on a plane of another object",
+      "properties": {
+        "id": {
+          "description": "echoed in the solution",
+          "type": "string"
+        },
+        "normal": {
+          "$ref": "#/$defs/vec3",
+          "description": "plane normal in the object frame (need not be unit length)"
+        },
+        "object": {
+          "description": "object that owns the plane",
+          "type": "string"
+        },
+        "offset": {
+          "description": "plane offset along the unit normal (m): normal · x = offset",
+          "type": "number"
+        },
+        "point_object": {
+          "description": "object that owns the point",
+          "type": "string"
+        },
+        "point_offset": {
+          "$ref": "#/$defs/vec3",
+          "description": "point in the frame of point_object (m)"
+        },
+        "sigma": {
+          "description": "standard deviation of the point-to-plane distance (m)",
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        "type": {
+          "const": "plane_point"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "object",
+        "normal",
+        "offset",
+        "point_object",
+        "point_offset",
+        "sigma"
+      ],
+      "type": "object"
+    },
+    "factor_point_feature": {
+      "description": "observed bearing of an object point",
+      "properties": {
+        "bearing": {
+          "$ref": "#/$defs/vec3",
+          "description": "observed unit bearing in the camera frame"
+        },
+        "feature": {
+          "description": "id of a point_feature feature",
+          "type": "string"
+        },
+        "frame": {
+          "description": "frame id",
+          "type": "string"
+        },
+        "id": {
+          "description": "echoed in the solution",
+          "type": "string"
+        },
+        "sigma": {
+          "description": "angular standard deviation (rad)",
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        "type": {
+          "const": "point_feature"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "frame",
+        "feature",
+        "bearing",
+        "sigma"
+      ],
+      "type": "object"
+    },
+    "factor_scale_distance": {
+      "description": "measured distance between two object points",
+      "properties": {
+        "distance": {
+          "description": "measured distance (m)",
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        "id": {
+          "description": "echoed in the solution",
+          "type": "string"
+        },
+        "object_a": {
+          "description": "object id",
+          "type": "string"
+        },
+        "object_b": {
+          "description": "object id",
+          "type": "string"
+        },
+        "offset_a": {
+          "$ref": "#/$defs/vec3",
+          "description": "point in the frame of object A (m)"
+        },
+        "offset_b": {
+          "$ref": "#/$defs/vec3",
+          "description": "point in the frame of object B (m)"
+        },
+        "sigma": {
+          "description": "standard deviation (m)",
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        "type": {
+          "const": "scale_distance"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "object_a",
+        "offset_a",
+        "object_b",
+        "offset_b",
+        "distance",
+        "sigma"
+      ],
+      "type": "object"
+    },
+    "factor_yaw_walk_prior": {
+      "description": "yaw random walk between two frames: yaw_b - yaw_a ~ 0",
+      "properties": {
+        "frame_a": {
+          "description": "frame id",
+          "type": "string"
+        },
+        "frame_b": {
+          "description": "frame id",
+          "type": "string"
+        },
+        "id": {
+          "description": "echoed in the solution",
+          "type": "string"
+        },
+        "sigma": {
+          "description": "standard deviation (rad)",
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        "type": {
+          "const": "yaw_walk_prior"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "frame_a",
+        "frame_b",
+        "sigma"
+      ],
+      "type": "object"
+    },
+    "feature": {
+      "oneOf": [
+        {
+          "properties": {
+            "free": {
+              "default": false,
+              "type": "boolean"
+            },
+            "geometry": {
+              "$ref": "#/$defs/geometry_cylinder_silhouette"
+            },
+            "id": {
+              "type": "string"
+            },
+            "object": {
+              "type": "string"
+            },
+            "type": {
+              "const": "cylinder_silhouette"
+            }
+          },
+          "required": [
+            "id",
+            "object",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "free": {
+              "default": false,
+              "type": "boolean"
+            },
+            "geometry": {
+              "$ref": "#/$defs/geometry_edge_line"
+            },
+            "id": {
+              "type": "string"
+            },
+            "object": {
+              "type": "string"
+            },
+            "type": {
+              "const": "edge_line"
+            }
+          },
+          "required": [
+            "id",
+            "object",
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "free": {
+              "default": false,
+              "type": "boolean"
+            },
+            "geometry": {
+              "$ref": "#/$defs/geometry_point_feature"
+            },
+            "id": {
+              "type": "string"
+            },
+            "object": {
+              "type": "string"
+            },
+            "type": {
+              "const": "point_feature"
+            }
+          },
+          "required": [
+            "id",
+            "object",
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "geometry_cylinder_silhouette": {
+      "additionalProperties": false,
+      "properties": {
+        "axis": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "origin": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "radius": {
+          "exclusiveMinimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "origin",
+        "axis",
+        "radius"
+      ],
+      "type": "object"
+    },
+    "geometry_edge_line": {
+      "additionalProperties": false,
+      "properties": {
+        "direction": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "point": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "point",
+        "direction"
+      ],
+      "type": "object"
+    },
+    "geometry_point_feature": {
+      "additionalProperties": false,
+      "properties": {
+        "offset": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "offset"
+      ],
+      "type": "object"
+    },
+    "pose": {
+      "additionalProperties": false,
+      "description": "rigid T_a_b (maps b to a)",
+      "properties": {
+        "q": {
+          "$ref": "#/$defs/quat"
+        },
+        "t": {
+          "$ref": "#/$defs/vec3"
+        }
+      },
+      "required": [
+        "t",
+        "q"
+      ],
+      "type": "object"
+    },
+    "quat": {
+      "description": "unit quaternion [w,x,y,z]",
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 4,
+      "minItems": 4,
+      "type": "array"
+    },
+    "sim3": {
+      "additionalProperties": false,
+      "description": "similarity: p_a = s R p_b + t",
+      "properties": {
+        "q": {
+          "$ref": "#/$defs/quat"
+        },
+        "s": {
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        "t": {
+          "$ref": "#/$defs/vec3"
+        }
+      },
+      "required": [
+        "t",
+        "q",
+        "s"
+      ],
+      "type": "object"
+    },
+    "vec3": {
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    }
+  },
+  "$id": "https://pandora-toolbox.dev/contracts/problem.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Generated by `pandora-engine schema problem` from the factor and vertex registries; see contracts/README.md §3.",
+  "properties": {
+    "cameras": {
+      "description": "reserved for pixel-space factors with estimated intrinsics; ignored by format version 1"
+    },
+    "factors": {
+      "items": {
+        "$ref": "#/$defs/factor"
+      },
+      "type": "array"
+    },
+    "features": {
+      "items": {
+        "$ref": "#/$defs/feature"
+      },
+      "type": "array"
+    },
+    "format_version": {
+      "const": 1
+    },
+    "objects": {
+      "items": {
+        "properties": {
+          "T_world_object": {
+            "$ref": "#/$defs/pose"
+          },
+          "fixed": {
+            "default": false,
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "options": {
+      "properties": {
+        "compute_covariance": {
+          "default": false,
+          "type": "boolean"
+        },
+        "huber_delta": {
+          "default": 2.0,
+          "description": "<= 0 disables robust kernels",
+          "type": "number"
+        },
+        "keyframe_stride": {
+          "default": 0,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_iterations": {
+          "default": 50,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "threads": {
+          "default": 0,
+          "description": "0 = all hardware threads",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "track_sigma_rad": {
+          "default": 0.003,
+          "exclusiveMinimum": 0,
+          "type": "number"
+        },
+        "warm_start": {
+          "default": true,
+          "description": "use supplied S_world_trail / T_world_object as the starting point",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "tracks": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "properties": {
+            "file": {
+              "description": "path relative to problem.json",
+              "type": "string"
+            }
+          },
+          "required": [
+            "file"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "trails": {
+      "items": {
+        "properties": {
+          "S_world_trail": {
+            "$ref": "#/$defs/sim3"
+          },
+          "frames": {
+            "items": {
+              "properties": {
+                "T_trail_frame": {
+                  "$ref": "#/$defs/pose"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "index": {
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "index"
+              ],
+              "type": "object"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "relative_poses": {
+            "items": {
+              "description": "p_to = R(q) p_from + lambda t_dir, lambda >= 0 unknown; from/to are frame index values",
+              "properties": {
+                "from": {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "q": {
+                  "$ref": "#/$defs/quat"
+                },
+                "t_dir": {
+                  "$ref": "#/$defs/vec3"
+                },
+                "to": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "from",
+                "to",
+                "q",
+                "t_dir"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "frames"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "format_version",
+    "trails"
+  ],
+  "title": "pandora-engine problem.json",
+  "type": "object"
+}

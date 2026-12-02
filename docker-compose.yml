@@ -1,0 +1,24 @@
+# Local stack: UI + server + engine in one container, state in ./data.
+#
+#   docker compose up --build          → http://localhost:8080
+#
+# Set PANDORA_API_TOKEN in the environment (or a .env file) to require a token; without it the
+# local stack runs with authentication off.
+services:
+  pandora:
+    build:
+      context: .
+      args:
+        GIT_SHA: ${GIT_SHA:-local}
+    image: pandora-toolbox:local
+    init: true
+    ports:
+      - "${PANDORA_PORT:-8080}:8080"
+    environment:
+      PANDORA_API_TOKEN: ${PANDORA_API_TOKEN:-}
+      PANDORA_LOG_LEVEL: ${PANDORA_LOG_LEVEL:-INFO}
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
+    stop_signal: SIGINT
+    stop_grace_period: 30s

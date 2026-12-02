@@ -392,7 +392,8 @@ def test_capabilities_merge_engine_capabilities() -> None:
     }
     assert caps["observation_types"] == ["camera_position", "camera_tilt", "camera_yaw", "scale_distance"]
     assert caps["engine"]["version"] == "fake-0" and "solve" in caps["engine"]["commands"]
-    assert c.videos.health() == {"status": "ok", "version": caps["version"], "engine_version": "fake-0"}
+    health = c.videos.health()
+    assert (health["status"], health["version"], health["engine_version"]) == ("ok", caps["version"], "fake-0")
 
     class Broken(FakeSolver):
         def capabilities(self):  # type: ignore[no-untyped-def]

@@ -115,6 +115,10 @@ class VolumeBlobStore:
         else:
             p.unlink(missing_ok=True)
 
+    def disk_usage(self) -> tuple[int, int]:
+        usage = shutil.disk_usage(self.root)
+        return usage.total, usage.free
+
     def rename(self, src: str, dst: str) -> None:
         d = self.path(dst)
         d.parent.mkdir(parents=True, exist_ok=True)

@@ -7,6 +7,7 @@ import type { ViewOptions } from '../core/state';
 import { useActions, useAppState, useIsDemo } from './context';
 import { CameraObservationDialog, ScaleObservationDialog, UploadDialog } from './dialogs';
 import { VideoSelect } from './FrameBrowser';
+import { shortSha, UI_GIT_SHA } from './version';
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -72,6 +73,7 @@ export function Ribbon() {
   const actions = useActions();
   const demo = useIsDemo();
   const capabilities = useAppState((s) => s.capabilities);
+  const health = useAppState((s) => s.health);
   const video = useAppState(currentVideo);
   const toolType = useAppState((s) => s.toolType);
   const solve = useAppState((s) => s.solve);
@@ -107,6 +109,14 @@ export function Ribbon() {
         <strong>Pandora</strong>
         <span>ToolBox</span>
         {demo ? <em title="Running on in-memory demo data; nothing is sent to a server">demo</em> : null}
+        <small
+          className="version"
+          data-testid="version"
+          title={`UI ${UI_GIT_SHA} · server ${health?.version ?? '?'} (${health?.git_sha ?? 'unknown'}) · engine ${health?.engine_version ?? '?'} (${health?.engine_git_sha ?? 'unknown'})`}
+        >
+          {shortSha(UI_GIT_SHA)}
+          {health?.git_sha && health.git_sha !== UI_GIT_SHA ? ` / ${shortSha(health.git_sha)}` : ''}
+        </small>
       </div>
 
       <Group title="File">

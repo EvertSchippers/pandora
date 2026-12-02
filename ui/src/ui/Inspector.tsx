@@ -132,7 +132,7 @@ export function Inspector() {
         <header className="panel-title">
           Scale observations <span className="count">{scaleObservations.length}</span>
         </header>
-        {scaleObservations.length === 0 ? <p className="empty">None. Without one (or camera positions) the scale is arbitrary.</p> : null}
+        {scaleObservations.length === 0 ? <p className="empty">None. Without one (or two camera positions, or features of known size) the scale is arbitrary.</p> : null}
         <ul className="list" aria-label="Scale observations">
           {scaleObservations.map((o) => (
             <li key={o.observation_id} className="list-row">

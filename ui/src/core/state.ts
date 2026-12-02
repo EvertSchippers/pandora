@@ -1,7 +1,6 @@
 // The single application state (a vanilla Zustand store; React binds to it in ui/).
 import type {
-  Annotation, CameraObservation, Capabilities, FrameInfo, ObjectInfo, Pixel, Progress, ScaleObservation,
-  Solve, Trail, Video, VideoSolution,
+  Annotation, CameraObservation, Capabilities, FrameInfo, Health, ObjectInfo, Pixel, Progress, ScaleObservation, Solve, Trail, Video, VideoSolution,
 } from './api-types';
 
 export interface Notice {
@@ -33,6 +32,8 @@ export interface AppState {
   /** The server answered 401: ask the user for the API token. */
   authRequired: boolean;
   capabilities: Capabilities | null;
+  /** Version stamps of the server; null until (or unless) the health endpoint answered. */
+  health: Health | null;
   videos: Video[];
 
   currentFileId: string | null;
@@ -74,6 +75,7 @@ export const initialState: AppState = {
   phase: 'loading',
   authRequired: false,
   capabilities: null,
+  health: null,
   videos: [],
   currentFileId: null,
   frameIds: [],

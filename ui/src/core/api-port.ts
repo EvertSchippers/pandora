@@ -1,8 +1,6 @@
 // The port through which the core talks to the server. Implemented by adapters/HttpApi and adapters/FakeApi.
 import type {
-  Annotation, AnnotationCreate, AnnotationFilter, CameraObservation, CameraObservationIn, Capabilities,
-  FrameInfo, ObjectInfo, PoseExportFormat, Progress, ScaleObservation, ScaleObservationIn, Solve,
-  ThumbnailEvent, Trail, Video, VideoCreate, VideoSolution,
+  Annotation, AnnotationCreate, AnnotationFilter, CameraObservation, CameraObservationIn, Capabilities, FrameInfo, Health, ObjectInfo, PoseExportFormat, Progress, ScaleObservation, ScaleObservationIn, Solve, ThumbnailEvent, Trail, Video, VideoCreate, VideoSolution,
 } from './api-types';
 
 export type Unsubscribe = () => void;
@@ -40,6 +38,8 @@ export interface ApiPort {
   setAuthToken(token: string | null): void;
 
   getCapabilities(): Promise<Capabilities>;
+  /** Liveness and version stamps (needs no authentication). */
+  getHealth(): Promise<Health>;
 
   listVideos(): Promise<Video[]>;
   getVideo(fileId: string): Promise<Video>;

@@ -236,15 +236,21 @@ GaugeFix analyseGauge(Model& m) {
       {
         if (touching.empty() && trail_components > 1)
           out.notes.push_back(prefix + "no annotations or observations: placement relative to the other trails is arbitrary");
-        if (scale) out.notes.push_back(prefix + "scale is arbitrary: no scale or position observation");
+        // (one camera position fixes neither scale nor heading: the scene can still be scaled and
+        // turned about that point)
+        if (scale)
+          out.notes.push_back(prefix + "scale is arbitrary: fixing it needs a scale observation, features of known "
+                                       "size or two camera positions");
         if (rot >= 3) {
-          out.notes.push_back(prefix + "orientation is arbitrary: no tilt, yaw or position observation");
+          out.notes.push_back(prefix + "orientation is arbitrary: fixing it needs tilt and yaw observations (or a "
+                                       "levelled motion type) or three camera positions that are not in line");
         } else if (rot > 0) {
           // is the free rotation about the vertical?
           Eigen::JacobiSVD<Eigen::MatrixXd> svd(N.leftCols(3), Eigen::ComputeFullV);
           const Vec3 axis = svd.matrixV().col(0);
           if (rot == 1 && std::abs(axis.z()) > 0.99)
-            out.notes.push_back(prefix + "yaw (heading) is arbitrary: no yaw or position observation");
+            out.notes.push_back(prefix + "yaw (heading) is arbitrary: fixing it needs a yaw observation or two camera "
+                                         "positions that differ horizontally");
           else
             out.notes.push_back(prefix + "orientation is only partly determined (" + std::to_string(rot) +
                                 " rotational degree(s) of freedom are arbitrary)");

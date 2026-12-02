@@ -164,7 +164,7 @@ TEST_CASE("gauge: unobserved freedom is fixed and reported", "[stages][gauge]") 
   }
   SECTION("annotations of single points: everything about the world frame is free") {
     const Run r = solveScene("gauge_points", base);
-    REQUIRE(hasNote(r.solution, "scale is arbitrary: no scale or position observation"));
+    REQUIRE(hasNote(r.solution, "scale is arbitrary: fixing it needs a scale observation"));
     REQUIRE(hasNote(r.solution, "orientation is arbitrary"));
     REQUIRE(hasNote(r.solution, "position is arbitrary"));
   }
@@ -207,6 +207,18 @@ TEST_CASE("gauge: unobserved freedom is fixed and reported", "[stages][gauge]") 
     const Run r = solveScene("gauge_one_position", c);
     REQUIRE(hasNote(r.solution, "scale is arbitrary"));
     REQUIRE(hasNote(r.solution, "orientation is arbitrary"));
+    REQUIRE_FALSE(hasNote(r.solution, "position is arbitrary"));
+  }
+  SECTION("level priors + one camera position: the heading about that position remains") {
+    // One position does not fix yaw: the scene can still turn about the vertical through it.
+    synth::SceneConfig c = base;
+    c.motion_priors = true;
+    c.camera_positions = 1;
+    const Run r = solveScene("gauge_level_one_position", c);
+    REQUIRE(r.solution.at("status") == "converged");
+    REQUIRE(hasNote(r.solution, "yaw (heading) is arbitrary: fixing it needs a yaw observation or two camera"));
+    REQUIRE(hasNote(r.solution, "scale is arbitrary"));
+    REQUIRE_FALSE(hasNote(r.solution, "orientation is arbitrary"));
     REQUIRE_FALSE(hasNote(r.solution, "position is arbitrary"));
   }
   SECTION("unconnected trails are reported separately") {

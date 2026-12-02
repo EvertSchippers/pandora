@@ -1,7 +1,9 @@
-// Smoke test of the built UI against a real Pandora server (not part of `npm run e2e`).
+// The built UI against a real Pandora server (not part of `npm run e2e`; the repository's
+// end-to-end test e2e/test_stack.py runs it against the stack under test).
 //   node e2e/live-server.mjs <base-url> <video-file> [api-token] [camera-model]
-// Drives: token prompt → upload → processing → browse → annotate → solve → export, and reports
-// console errors and failed API calls. Screenshots go to ui/screenshots/live-*.png.
+// Drives: token prompt → upload → processing → scrub → annotate → observations → solve → click a
+// pose dot → export → stale → delete, and fails on console errors and failed API calls.
+// Screenshots go to ui/screenshots/live-*.png. The last line of stdout is a JSON report.
 import { chromium } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 
@@ -14,6 +16,7 @@ const out = new URL('../screenshots/', import.meta.url).pathname;
 mkdirSync(out, { recursive: true });
 const fileId = `live-${Date.now().toString(36)}`;
 const problems = [];
+const report = { token_prompt: false, frames: 0, scrubbed_to: null, solve_status_ok: false, dot_clicked_frame: null, dot_selected_frame: null, version: null };
 
 const browser = await chromium.launch({
   executablePath: process.env.PW_CHROMIUM_PATH || undefined,
@@ -43,7 +46,12 @@ try {
     tokenEntered = true;
     await dialog.getByRole('button', { name: 'Continue' }).click();
     await dialog.waitFor({ state: 'detached' });
+    report.token_prompt = true;
   }
+  // the version stamps of UI, server and engine are shown once /healthz has answered
+  await page.waitForFunction(() => !(document.querySelector('[data-testid="version"]')?.getAttribute('title') ?? 'server ?').includes('server ?'), null, { timeout: 15_000 })
+    .catch(() => problems.push('the server version never appeared in the UI'));
+  report.version = await page.getByTestId('version').getAttribute('title');
   await page.getByRole('button', { name: 'Upload video…' }).click();
   step('upload');
   const upload = page.getByRole('dialog', { name: 'Upload video' });
@@ -64,10 +72,24 @@ try {
   await page.getByRole('button', { name: 'Solve', exact: true }).and(page.locator(':enabled')).waitFor({ timeout: 300_000 });
   console.log(`  frames: ${Number(await slider.getAttribute('aria-valuemax')) + 1}, ${await page.getByTestId('pose-count').textContent()}, trail boundaries: ${await page.getByTestId('trail-boundary').count()}`);
 
-  step('browse');
+  report.frames = Number(await slider.getAttribute('aria-valuemax')) + 1;
+
+  step('scrub');
+  // drag along the slider: the selection follows the pointer, then the full frame loads
+  const track = await slider.boundingBox();
+  await page.mouse.move(track.x + track.width * 0.1, track.y + track.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(track.x + track.width * 0.5, track.y + track.height / 2, { steps: 12 });
+  await page.mouse.move(track.x + track.width * 0.8, track.y + track.height / 2, { steps: 12 });
+  await page.mouse.up();
+  const scrubbed = Number(await slider.getAttribute('aria-valuenow'));
+  report.scrubbed_to = scrubbed;
+  if (!(scrubbed > report.frames * 0.6 && scrubbed < report.frames)) problems.push(`scrubbing ended at frame ${scrubbed} of ${report.frames}`);
+  await page.keyboard.press('Home');
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
+  if (Number(await slider.getAttribute('aria-valuenow')) !== 3) problems.push('Home + 3 × ArrowRight did not select frame 3');
   await page.locator('[data-testid="frame-canvas"][data-image-kind="full"]').waitFor({ timeout: 60_000 });
   await shot('2-ready');
 
@@ -98,7 +120,10 @@ try {
   await page.getByRole('button', { name: 'Solve', exact: true }).click();
   const status = page.getByTestId('solve-status');
   await page.waitForFunction(() => /up to date|failed/.test(document.querySelector('[data-testid="solve-status"]')?.textContent ?? ''), null, { timeout: 300_000 });
-  console.log(`  solve status: ${await status.textContent()}; ${await page.getByTestId('pose-count').textContent()}`);
+  const statusText = (await status.textContent()) ?? '';
+  report.solve_status_ok = /up to date/.test(statusText);
+  if (!report.solve_status_ok) problems.push(`solve ended with: ${statusText}`);
+  console.log(`  solve status: ${statusText}; ${await page.getByTestId('pose-count').textContent()}`);
   await page.waitForTimeout(500);
   await shot('3-solved');
 
@@ -113,7 +138,10 @@ try {
   if (target) {
     await page.mouse.click(target.x, target.y);
     await page.waitForTimeout(300);
-    console.log(`  clicked the dot of frame ${target.i}; selected frame is now ${await slider.getAttribute('aria-valuenow')}`);
+    report.dot_clicked_frame = target.i;
+    report.dot_selected_frame = Number(await slider.getAttribute('aria-valuenow'));
+    console.log(`  clicked the dot of frame ${target.i}; selected frame is now ${report.dot_selected_frame}`);
+    if (report.dot_selected_frame !== target.i) problems.push(`clicking the pose dot of frame ${target.i} selected frame ${report.dot_selected_frame}`);
   } else problems.push('no pose dot on screen to click');
 
   step('export');
@@ -144,3 +172,4 @@ if (problems.length) {
   process.exit(1);
 }
 console.log('live server smoke test passed');
+console.log(JSON.stringify(report));

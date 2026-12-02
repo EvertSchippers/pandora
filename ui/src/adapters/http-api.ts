@@ -4,8 +4,8 @@
 import { ApiError, UnauthorizedError, type ApiPort, type StreamHandlers, type Unsubscribe, type UploadOptions } from '../core/api-port';
 import type {
   Annotation, AnnotationCreate, AnnotationFilter, CameraObservation, CameraObservationIn, Capabilities, FrameInfo,
-  ObjectInfo, PoseExportFormat, Progress, ScaleObservation, ScaleObservationIn, Solve, ThumbnailEvent, Trail, Video,
-  VideoCreate, VideoSolution,
+  Health, ObjectInfo, PoseExportFormat, Progress, ScaleObservation, ScaleObservationIn, Solve, ThumbnailEvent, Trail,
+  UploadStatus, Video, VideoCreate, VideoSolution,
 } from '../core/api-types';
 
 export const TOKEN_STORAGE_KEY = 'pandora.apiToken';
@@ -32,7 +32,17 @@ export interface HttpApiOptions {
   createEventSource?: (url: string) => EventSourceLike;
   /** Upload implementation; the default uses XMLHttpRequest to report progress. */
   upload?: (url: string, content: Blob, headers: Record<string, string>, onProgress?: (fraction: number) => void) => Promise<{ status: number; body: string }>;
+  /** Files larger than this are uploaded in resumable chunks of this size (default 16 MiB). */
+  uploadChunkBytes?: number;
+  /** How often a failed chunk is retried before the upload fails (default 6). */
+  uploadRetries?: number;
+  /** Wait between retries (injectable for tests). */
+  sleep?: (ms: number) => Promise<void>;
 }
+
+export const DEFAULT_UPLOAD_CHUNK_BYTES = 16 * 1024 * 1024;
+/** Statuses after which a chunk is worth retrying: timeouts, gateway errors, and a lost position (409). */
+const RETRYABLE_UPLOAD_STATUS = new Set([0, 408, 409, 425, 429, 500, 502, 503, 504]);
 
 const EVENT_SOURCE_CLOSED = 2;
 
@@ -78,6 +88,9 @@ export class HttpApi implements ApiPort {
   private readonly storage: TokenStorage | null;
   private readonly createEventSource: (url: string) => EventSourceLike;
   private readonly uploadImpl: NonNullable<HttpApiOptions['upload']>;
+  private readonly uploadChunkBytes: number;
+  private readonly uploadRetries: number;
+  private readonly sleep: (ms: number) => Promise<void>;
   private token: string | null;
 
   constructor(options: HttpApiOptions = {}) {
@@ -86,6 +99,9 @@ export class HttpApi implements ApiPort {
     this.storage = options.storage === undefined ? safeStorage() : options.storage;
     this.createEventSource = options.createEventSource ?? ((url) => new EventSource(url) as unknown as EventSourceLike);
     this.uploadImpl = options.upload ?? xhrUpload;
+    this.uploadChunkBytes = Math.max(1, options.uploadChunkBytes ?? DEFAULT_UPLOAD_CHUNK_BYTES);
+    this.uploadRetries = options.uploadRetries ?? 6;
+    this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     let stored: string | null;
     try {
       stored = this.storage?.getItem(TOKEN_STORAGE_KEY) ?? null;
@@ -196,6 +212,10 @@ export class HttpApi implements ApiPort {
     return this.request('GET', '/capabilities');
   }
 
+  getHealth(): Promise<Health> {
+    return this.request('GET', '/healthz');
+  }
+
   listVideos(): Promise<Video[]> {
     return this.request('GET', '/videos');
   }
@@ -210,11 +230,72 @@ export class HttpApi implements ApiPort {
 
   async uploadVideoContent(fileId: string, content: Blob, options: UploadOptions = {}): Promise<Video> {
     const headers: Record<string, string> = { 'Content-Type': 'application/octet-stream', ...this.authHeaders() };
-    // Header values must be ISO-8859-1; percent-encode anything else.
-    if (options.filename) headers['X-Filename'] = /^[\x20-\x7e]*$/.test(options.filename) ? options.filename : encodeURIComponent(options.filename);
+    // Header values must be ISO-8859-1: the name travels percent-encoded (UTF-8), the server decodes it.
+    if (options.filename) headers['X-Filename'] = encodeURIComponent(options.filename);
+    if (content.size > this.uploadChunkBytes) return this.uploadInChunks(fileId, content, headers, options.onProgress);
     const result = await this.uploadImpl(this.url(`/videos/${HttpApi.id(fileId)}/content`), content, headers, options.onProgress);
     if (result.status < 200 || result.status >= 300) this.fail(result.status, result.body);
     return JSON.parse(result.body) as Video;
+  }
+
+  /**
+   * Large files go up in chunks that the server appends in order. A chunk that fails (connection
+   * lost, proxy timeout) is retried from wherever the server says it got to, so a multi-gigabyte
+   * upload survives a flaky connection instead of starting over.
+   */
+  private async uploadInChunks(fileId: string, content: Blob, headers: Record<string, string>, onProgress?: (fraction: number) => void): Promise<Video> {
+    const path = `/videos/${HttpApi.id(fileId)}/content/chunks`;
+    const size = content.size;
+    let offset = 0;
+    let failures = 0;
+    for (;;) {
+      const end = Math.min(size, offset + this.uploadChunkBytes);
+      const last = end >= size;
+      const start = offset;
+      let status = 0;
+      let body: string;
+      try {
+        const result = await this.uploadImpl(
+          this.url(path, { offset: String(start), last: last ? 'true' : undefined }),
+          content.slice(start, end),
+          headers,
+          (fraction) => onProgress?.((start + fraction * (end - start)) / size),
+        );
+        status = result.status;
+        body = result.body;
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status !== 0) throw error;
+        body = error.message;
+      }
+      if (status >= 200 && status < 300) {
+        failures = 0;
+        const reply = JSON.parse(body) as UploadStatus;
+        if (reply.video) {
+          onProgress?.(1);
+          return reply.video;
+        }
+        offset = last ? end : reply.received;
+        continue;
+      }
+      if (!RETRYABLE_UPLOAD_STATUS.has(status) || failures >= this.uploadRetries) {
+        if (status === 0) throw new ApiError(body || 'Network error during upload', 0);
+        this.fail(status, body);
+      }
+      failures += 1;
+      await this.sleep(Math.min(30_000, 500 * 2 ** failures));
+      // Ask the server where it is. "Already has content" means the final chunk did arrive and
+      // only its answer was lost.
+      try {
+        offset = Math.min(size, (await this.request<UploadStatus>('GET', path)).received);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 409) {
+          onProgress?.(1);
+          return this.getVideo(fileId);
+        }
+        if (error instanceof UnauthorizedError || (error instanceof ApiError && error.status === 404)) throw error;
+        // still unreachable: the next attempt (and its failure count) decides
+      }
+    }
   }
 
   deleteVideo(fileId: string): Promise<void> {

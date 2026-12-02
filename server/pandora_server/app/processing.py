@@ -14,8 +14,10 @@ import numpy as np
 from pandora_server.app.context import (
     AppContext,
     init_poses_key,
+    keyframe_stride,
     relposes_key,
     thumb_key,
+    track_lengths,
     track_sigma_rad,
     tracks_key,
     video_prefix,
@@ -344,6 +346,9 @@ class ProcessVideo:
         sigma = track_sigma_rad(ctx, video) if video is not None else None
         if sigma is not None:
             options.setdefault("track_sigma_rad", sigma)
+        if "keyframe_stride" not in options:
+            lengths = track_lengths(ctx, tracks_key(trail.file_id), trail.start_index, trail.end_index)
+            options["keyframe_stride"] = keyframe_stride(ctx, lengths)
         problem = build_init_problem(trail, relposes, "tracks.bin", options)
         slices = [TrackSlice(tracks_key(trail.file_id), 0, 0, trail.start_index, trail.end_index)]
         try:

@@ -1,7 +1,9 @@
 # Pandora ToolBox — Architecture
 
-Status: **design baseline** (no code yet). This document is the shared reference for the four
-implementation issues: UI, server, estimation engine, launch.
+Status: **implemented** — this is the design the four issues (UI, server, estimation engine,
+launch) were built from. Where the implementation refined a detail, `contracts/README.md` is
+authoritative for interfaces and the root `README.md` for deployment and operations; the
+differences worth knowing are listed in §12.
 
 ## 1. Goal
 
@@ -325,3 +327,21 @@ Gauge freedom that the observations do not fix is fixed explicitly and reported 
 4. **g2o solver backend.** Proposed: Eigen sparse backend to stay BSD-licensed; CHOLMOD/CSparse
    backends carry (L)GPL terms and should be a conscious choice.
 5. **Export formats.** Proposed for v1: JSON (documented) + a Blender import script.
+
+## 12. Refinements made during implementation
+
+- **Upload.** Besides the single streamed `PUT`, the server accepts resumable chunks
+  (`PUT /videos/{file_id}/content/chunks?offset=`); the UI uses them for files over 16 MiB.
+- **Init stage.** `pandora-engine init` also runs the per-trail bundle adjustment, so the
+  trail-local poses shown before the first solve are already optimised.
+- **Keyframes.** For long or densely tracked videos the server sets `options.keyframe_stride`
+  (chosen from the track lengths) for both init and solve.
+- **Warm start.** A re-solve is seeded with the previous solution; the engine keeps a warm world
+  placement only if it still fits the observations better than a fresh alignment.
+- **Auto-stop.** Disabled on Fly (`auto_stop_machines = "off"`): simplest way to guarantee that
+  background jobs are never stopped. Cost and alternative: root `README.md`.
+- **Deployment pipeline.** `deploy.yml` runs the CI workflow and deploys the image that passed
+  the end-to-end test (pushed to Fly's registry), instead of building again on Fly.
+- **Non-root.** The container starts as root only to hand a fresh volume to the unprivileged
+  user `pandora`, then drops privileges for the server process (`docker-entrypoint.sh`).
+- **Version stamp.** Git commit of UI, server and engine in `/healthz` and in the UI.

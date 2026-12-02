@@ -16,6 +16,9 @@ PANDORA_DATA_DIR=/tmp/pandora-data uv run python -m pandora_server      # http:/
 ```
 
 API under `/api/v1` (interactive docs at `/api/v1/docs`), health at `/healthz` and `/api/v1/healthz`.
+Uploads: one streamed `PUT …/content`, or resumable chunks `PUT …/content/chunks?offset=` (what the
+UI uses for large files); neither is buffered in memory and there is no size limit other than the
+free space on the volume (checked up front, HTTP 507).
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -27,17 +30,25 @@ API under `/api/v1` (interactive docs at `/api/v1/docs`), health at `/healthz` a
 | `PANDORA_TRACK_MAX_WIDTH` | 1920 | frames are downscaled to at most this width for tracking |
 | `PANDORA_CHECKPOINT_FRAMES` | 200 | tracking checkpoint cadence (frames) |
 | `PANDORA_ENGINE_TIMEOUT_S` | 21600 | kill an engine run after this long |
-| `PANDORA_CONTRACTS_DIR` | `../contracts` if present | where `solution.schema.json` is looked up (validated when it exists) |
+| `PANDORA_CONTRACTS_DIR` | `../contracts` if present | where `solution.schema.json` is looked up (engine output is validated against it when it exists; the image sets `/app/contracts`) |
+| `PANDORA_KEYFRAME_STRIDE` | `auto` | engine `keyframe_stride` for init and solve: `auto` chooses it from the track lengths (`domain/problem_builder.choose_keyframe_stride`), a number forces it (`0` = every frame is a keyframe) |
+| `PANDORA_KEYFRAME_BUDGET` | `8e6` | `auto` keeps the sum of squared track lengths, divided by stride², below this |
+| `PANDORA_WARM_START` | `1` | `0`: never seed a re-solve with the previous solution |
+| `PANDORA_KEEP_SOLVES` | `10` | newest solve directories kept under `solves/` (plus those videos refer to) |
+| `PANDORA_GIT_SHA` | unset | version stamp reported by `/healthz` (the image sets it from the build argument `GIT_SHA`) |
 | `PANDORA_HOST`, `PANDORA_PORT`, `PANDORA_LOG_LEVEL` | `0.0.0.0`, `8080`, `INFO` | `python -m pandora_server` only |
 
 ## Test and lint
 
 ```sh
-uv run pytest            # needs ffmpeg/ffprobe; no engine binary needed
+uv run pytest            # needs ffmpeg/ffprobe; tests/test_real_engine.py runs when an engine binary is found
+                         # (PANDORA_ENGINE_BIN, ../engine/build/pandora-engine or PATH), else it is skipped
 uv run ruff check . && uv run ruff format --check .
 uv run mypy
 uv run lint-imports      # domain/ purity and layering contracts
 ```
+
+Database backup while running: `uv run python -m pandora_server.tools.backup /path/copy.sqlite`.
 
 Regenerate contract files owned by the server (tests fail when they are stale):
 
@@ -104,7 +115,8 @@ videos/{file_id}/tracks.bin            engine layout, video-local frame indices
 videos/{file_id}/framestats.f64        per-frame tracking statistics (debugging)
 videos/{file_id}/relposes.f64, init_poses.f64, init/{trail}/…, solution.json
 cache/frames/{file_id}/{n}.jpg         LRU, safe to delete
-solves/{solve_id}/problem.json, solution.json, refs.json, engine.stderr.log
+videos/{file_id}/upload.part           a chunked upload in progress
+solves/{solve_id}/problem.json, solution.json, refs.json, engine.stderr.log    (old ones are pruned)
 ```
 
 ## Known limits

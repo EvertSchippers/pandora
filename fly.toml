@@ -1,0 +1,60 @@
+# Fly.io configuration of Pandora ToolBox: one machine, one auto-extending volume.
+# Key names follow https://fly.io/docs/reference/configuration/ (checked 2026-12-02).
+# The deploy workflow (.github/workflows/deploy.yml) may override `app` and `primary_region`
+# through the repository variables FLY_APP and FLY_REGION.
+
+app = "pandora-toolbox"
+primary_region = "ams"
+
+# uvicorn finishes open requests on SIGINT; a running job is checkpointed and resumes after the restart.
+kill_signal = "SIGINT"
+kill_timeout = 30
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PANDORA_LOG_LEVEL = "INFO"
+  # Secrets (not here): PANDORA_API_TOKEN — see README "Access token".
+
+[deploy]
+  # A volume can be attached to one machine only: replace the machine in place.
+  strategy = "rolling"
+
+[mounts]
+  source = "pandora_data"
+  destination = "/data"
+  # Created by the first `fly deploy` with this size, then grown automatically:
+  # +5 GB whenever more than 70 % is used, up to 50 GB (owner decision; raise it here).
+  initial_size = "1gb"
+  auto_extend_size_threshold = 70
+  auto_extend_size_increment = "5GB"
+  auto_extend_size_limit = "50GB"
+  snapshot_retention = 5
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Never stop the machine: video processing and solves run in the background with no client
+  # connected, and Fly's proxy only sees HTTP traffic. Cost and the alternative: README "Operations".
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 100
+    hard_limit = 200
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/healthz"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "30s"
+
+# Size: see README "Machine size". Tracking a 4K 360° video uses about three cores and the
+# shared CPU classes are throttled under sustained load, so: dedicated cores.
+[[vm]]
+  size = "performance-2x"
+  memory = "4gb"

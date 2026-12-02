@@ -10,3 +10,5 @@ __pycache__/
 test-results/
 playwright-report/
 /data/
+/data-stress/
+.import_linter_cache/

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import errno
+import json
 import logging
 import os
 from collections.abc import AsyncIterator, Callable
@@ -45,12 +47,18 @@ class Settings:
     engine_timeout_s: float = 6 * 3600.0
     contracts_dir: Path | None = None
     checkpoint_frames: int = 200
+    keyframe_stride: int | None = None  # None = automatic
+    keyframe_budget: float = 8e6
+    keep_solves: int = 10
+    warm_start: bool = True
+    git_sha: str | None = None
 
     @staticmethod
     def from_env(env: dict[str, str] | None = None) -> Settings:
         e = os.environ if env is None else env
         contracts = e.get("PANDORA_CONTRACTS_DIR")
         default_contracts = Path(__file__).resolve().parents[2] / "contracts"
+        stride = (e.get("PANDORA_KEYFRAME_STRIDE") or "auto").strip().lower()
         return Settings(
             data_dir=Path(e.get("PANDORA_DATA_DIR") or "/data"),
             api_token=e.get("PANDORA_API_TOKEN") or None,
@@ -61,6 +69,11 @@ class Settings:
             engine_timeout_s=float(e.get("PANDORA_ENGINE_TIMEOUT_S") or 6 * 3600.0),
             checkpoint_frames=max(1, int(e.get("PANDORA_CHECKPOINT_FRAMES") or 200)),
             contracts_dir=Path(contracts) if contracts else (default_contracts if default_contracts.is_dir() else None),
+            keyframe_stride=None if stride in ("", "auto") else max(0, int(stride)),
+            keyframe_budget=float(e.get("PANDORA_KEYFRAME_BUDGET") or 8e6),
+            keep_solves=max(1, int(e.get("PANDORA_KEEP_SOLVES") or 10)),
+            warm_start=(e.get("PANDORA_WARM_START") or "1").strip().lower() not in ("0", "false", "no", "off"),
+            git_sha=(e.get("PANDORA_GIT_SHA") or "").strip() or None,
         )
 
 
@@ -99,9 +112,28 @@ def build_container(settings: Settings) -> Container:
         solver=solver,
         queue=SqliteJobQueue(db),
         clock=SystemClock(),
-        settings=AppSettings(checkpoint_frames=settings.checkpoint_frames),
+        settings=AppSettings(
+            checkpoint_frames=settings.checkpoint_frames,
+            keyframe_stride=settings.keyframe_stride,
+            keyframe_budget=settings.keyframe_budget,
+            keep_solves=settings.keep_solves,
+            warm_start=settings.warm_start,
+            git_sha=settings.git_sha,
+            ui_git_sha=read_ui_git_sha(settings.ui_dir),
+        ),
     )
     return assemble(ctx, settings.api_token, db.close)
+
+
+def read_ui_git_sha(ui_dir: Path | None) -> str | None:
+    """Version stamp of the UI bundle: ``version.json`` written next to ``index.html`` by its build."""
+    if ui_dir is None:
+        return None
+    try:
+        sha = json.loads((ui_dir / "version.json").read_text()).get("git_sha")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return sha if isinstance(sha, str) and sha else None
 
 
 def _error_schema_fix(schema: dict[str, Any]) -> dict[str, Any]:
@@ -198,6 +230,14 @@ def create_app(
     @app.exception_handler(StarletteHTTPException)
     async def _http_error(_: Request, exc: StarletteHTTPException) -> JSONResponse:
         return JSONResponse({"detail": str(exc.detail)}, status_code=exc.status_code, headers=exc.headers)
+
+    @app.exception_handler(OSError)
+    async def _os_error(_: Request, exc: OSError) -> JSONResponse:
+        if exc.errno in (errno.ENOSPC, errno.EDQUOT):
+            log.error("the data volume is full: %s", exc)
+            return JSONResponse({"detail": "the data volume is full"}, status_code=507)
+        log.exception("unhandled error", exc_info=exc)
+        return JSONResponse({"detail": "internal server error"}, status_code=500)
 
     @app.exception_handler(Exception)
     async def _unexpected_error(_: Request, exc: Exception) -> JSONResponse:

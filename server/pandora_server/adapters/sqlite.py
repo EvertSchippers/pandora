@@ -273,6 +273,9 @@ class SqliteRepository:
         rows = self.db.execute("SELECT data FROM solves WHERE solve_id=?", (solve_id,))
         return _load(Solve, rows[0][0]) if rows else None
 
+    def list_solve_ids(self) -> list[str]:
+        return [str(r[0]) for r in self.db.execute("SELECT solve_id FROM solves ORDER BY rowid")]
+
 
 class SqliteJobQueue:
     def __init__(self, db: Database) -> None:

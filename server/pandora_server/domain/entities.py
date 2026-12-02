@@ -24,6 +24,10 @@ class ConflictError(DomainError):
     status = 409
 
 
+class InsufficientStorageError(DomainError):
+    status = 507
+
+
 class ValidationError(DomainError):
     status = 422
 

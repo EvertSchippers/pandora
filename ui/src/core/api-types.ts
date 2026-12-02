@@ -126,10 +126,14 @@ export interface CameraObservationIn {
   tilt?: { pitch: number; roll: number; accuracy: number };
   yaw?: { value: number; accuracy: number };
 }
-export interface CameraObservation extends CameraObservationIn {
+/** As stored: the server reports the parts that were not observed as `null`. */
+export interface CameraObservation {
   observation_id: string;
   frame_id: string;
   file_id: string;
+  position?: { value: Vec3; accuracy: number } | null;
+  tilt?: { pitch: number; roll: number; accuracy: number } | null;
+  yaw?: { value: number; accuracy: number } | null;
 }
 
 export interface ScaleObservationIn {
@@ -215,7 +219,21 @@ export interface Capabilities {
 export interface Health {
   status: string;
   version: string;
-  engine_version: string;
+  engine_version: string | null;
+  /** Git commit of the server build, the engine binary and the UI bundle the server serves. */
+  git_sha?: string | null;
+  engine_git_sha?: string | null;
+  ui_git_sha?: string | null;
+  data_total_bytes?: number | null;
+  data_free_bytes?: number | null;
+}
+
+/** State of a chunked upload (`/videos/{file_id}/content/chunks`). */
+export interface UploadStatus {
+  /** Bytes stored so far = offset of the next chunk. */
+  received: number;
+  /** Set by the last chunk: processing has started. */
+  video?: Video | null;
 }
 
 export type PoseExportFormat = 'json' | 'blender';

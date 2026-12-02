@@ -8,8 +8,12 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+import numpy as np
+
+from pandora_server.domain import tracks as trk
 from pandora_server.domain.camera_models import create_camera_model
 from pandora_server.domain.entities import Progress, Solve, Video, VideoInfo
+from pandora_server.domain.problem_builder import choose_keyframe_stride
 from pandora_server.ports import BlobStore, Clock, FrameSource, JobQueue, Repository, Solver, Tracker
 
 
@@ -21,6 +25,19 @@ class AppSettings:
     resume_overlap_frames: int = 15  # frames re-tracked after a restart to keep trails connected
     tracker_seed: int = 0
     solver_options: dict[str, Any] = field(default_factory=dict)
+    #: engine ``keyframe_stride``: None = automatic (from the track lengths, see
+    #: ``choose_keyframe_stride``), a number forces that stride
+    keyframe_stride: int | None = None
+    keyframe_budget: float = 8e6
+    #: solve directories kept for debugging (the newest ones, plus those videos still refer to)
+    keep_solves: int = 10
+    #: feed the previous solution back as initial values of a re-solve
+    warm_start: bool = True
+    #: version stamps (git commit) of the server build and of the UI bundle it serves
+    git_sha: str | None = None
+    ui_git_sha: str | None = None
+    #: uploads are refused when they would leave less than this free on the volume
+    disk_reserve_bytes: int = 64 * 1024 * 1024
 
 
 class ProgressHub:
@@ -80,6 +97,24 @@ def track_sigma_rad(ctx: AppContext, video: Video) -> float | None:
     track_width, _ = ctx.frames.tracking_size(info)
     camera = create_camera_model(video.camera_model_type, video.camera_model_params, video.width, video.height)
     return max(5e-4, 0.5 * camera.pixel_angle() * video.width / track_width)
+
+
+def track_lengths(ctx: AppContext, key: str, start_index: int | None = None, end_index: int | None = None) -> Any:
+    """Number of observations of each track in a tracks file (optionally of a frame range)."""
+    records = ctx.blobs.read_array(key, trk.RECORD_DTYPE, offset=trk.HEADER_SIZE)
+    if start_index is not None and end_index is not None:
+        records = trk.frame_slice(records, start_index, end_index)
+    if len(records) == 0:
+        return np.zeros(0, dtype=np.int64)
+    counts = np.bincount(np.asarray(records["track_id"], dtype=np.int64))
+    return counts[counts > 0]
+
+
+def keyframe_stride(ctx: AppContext, lengths: Any) -> int:
+    """The configured stride, or the automatic one for tracks of these lengths."""
+    if ctx.settings.keyframe_stride is not None:
+        return ctx.settings.keyframe_stride
+    return choose_keyframe_stride(lengths, ctx.settings.keyframe_budget)
 
 
 def video_prefix(file_id: str) -> str:

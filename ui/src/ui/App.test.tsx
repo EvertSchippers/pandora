@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FakeApi, type FakeApiOptions } from '../adapters/fake-api';
+import { FakeApi, SCALE_NOTE, type FakeApiOptions } from '../adapters/fake-api';
 import { createApp, type App as CoreApp } from '../core/app';
 import { App } from './App';
 
@@ -324,7 +324,7 @@ describe('solve', () => {
     expect(screen.getByRole('button', { name: 'Solving…' })).toBeDisabled();
     await waitFor(() => expect(status).toHaveTextContent('Poses up to date'));
     expect(screen.queryByText(/Initial poses only/)).not.toBeInTheDocument();
-    expect(screen.getByText('scale is arbitrary: no scale or position observation')).toBeInTheDocument();
+    expect(screen.getByText(SCALE_NOTE)).toBeInTheDocument();
 
     // Frame 180 carries the sloppy annotation: its residual is flagged.
     act(() => core.actions.selectFrame(180));

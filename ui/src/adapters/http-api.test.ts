@@ -194,6 +194,98 @@ describe('HttpApi upload', () => {
   });
 });
 
+describe('HttpApi chunked upload', () => {
+  /** A server that appends chunks, as contracts/README.md §2 describes; `faults` scripts failures per call. */
+  function chunkServer(faults: Record<number, 'network' | 'cut' | 504 | 'lost-reply'> = {}) {
+    let stored = '';
+    let complete = false;
+    let call = 0;
+    const offsets: number[] = [];
+    const upload = vi.fn(async (url: string, content: Blob, _headers: Record<string, string>, onProgress?: (f: number) => void) => {
+      const fault = faults[call++];
+      const query = new URL(url, 'http://x').searchParams;
+      const offset = Number(query.get('offset'));
+      offsets.push(offset);
+      const text = await content.text();
+      if (fault === 'network') throw new ApiError('Network error during upload', 0);
+      if (fault === 504) return { status: 504, body: 'gateway timeout' };
+      if (complete) return { status: 409, body: '{"detail":"video already has content"}' };
+      if (offset === 0) stored = '';
+      if (offset !== stored.length) return { status: 409, body: `{"detail":"chunk offset ${offset} does not match"}` };
+      if (fault === 'cut') {
+        stored += text.slice(0, 2); // part of the chunk arrived before the connection died
+        throw new ApiError('Network error during upload', 0);
+      }
+      stored += text;
+      onProgress?.(1);
+      if (query.get('last') === 'true') {
+        complete = true;
+        if (fault === 'lost-reply') throw new ApiError('Network error during upload', 0);
+        return { status: 200, body: JSON.stringify({ received: 0, video: { file_id: 'vid', status: 'processing' } }) };
+      }
+      return { status: 200, body: JSON.stringify({ received: stored.length, video: null }) };
+    });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/content/chunks')) {
+        return complete
+          ? new Response('{"detail":"video already has content"}', { status: 409 })
+          : new Response(JSON.stringify({ received: stored.length, video: null }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ file_id: 'vid', status: 'processing' }), { status: 200 });
+    });
+    const sleep = vi.fn(async () => undefined);
+    const api = new HttpApi({ storage: null, upload, fetch: fetchMock as unknown as typeof fetch, uploadChunkBytes: 4, uploadRetries: 3, sleep });
+    return { api, upload, sleep, offsets, stored: () => stored };
+  }
+
+  it('sends a large file as ordered chunks and reports overall progress', async () => {
+    const { api, upload, offsets, stored } = chunkServer();
+    const onProgress = vi.fn();
+    const video = await api.uploadVideoContent('vid', new Blob(['0123456789']), { filename: 'a b.mp4', onProgress });
+    expect(video).toMatchObject({ file_id: 'vid', status: 'processing' });
+    expect(stored()).toBe('0123456789');
+    expect(offsets).toEqual([0, 4, 8]);
+    expect(upload.mock.calls.map((c) => c[0])).toEqual([
+      '/api/v1/videos/vid/content/chunks?offset=0',
+      '/api/v1/videos/vid/content/chunks?offset=4',
+      '/api/v1/videos/vid/content/chunks?offset=8&last=true',
+    ]);
+    expect(upload.mock.calls[2]![2]['X-Filename']).toBe('a%20b.mp4');
+    const fractions = onProgress.mock.calls.map((c) => c[0] as number);
+    expect(fractions).toEqual([...fractions].sort((a, b) => a - b));
+    expect(fractions.at(-1)).toBe(1);
+  });
+
+  it('resumes where the server got to after a dropped connection, a cut chunk and a gateway timeout', async () => {
+    const { api, sleep, offsets, stored } = chunkServer({ 1: 'network', 2: 'cut', 3: 504 });
+    await api.uploadVideoContent('vid', new Blob(['0123456789']));
+    expect(stored()).toBe('0123456789');
+    expect(offsets).toEqual([0, 4, 4, 6, 6]); // the cut chunk left 2 bytes: the retry starts after them
+    expect(sleep).toHaveBeenCalledTimes(3);
+  });
+
+  it('treats "already has content" after a lost final reply as success', async () => {
+    const { api, stored } = chunkServer({ 2: 'lost-reply' });
+    const video = await api.uploadVideoContent('vid', new Blob(['0123456789']));
+    expect(stored()).toBe('0123456789');
+    expect(video).toMatchObject({ file_id: 'vid' });
+  });
+
+  it('gives up after the configured number of consecutive failures', async () => {
+    const { api, upload } = chunkServer({ 0: 'network', 1: 'network', 2: 'network', 3: 'network', 4: 'network' });
+    await expect(api.uploadVideoContent('vid', new Blob(['0123456789']))).rejects.toMatchObject({ status: 0 });
+    expect(upload).toHaveBeenCalledTimes(4); // first attempt + 3 retries
+  });
+
+  it('does not retry errors that will not go away', async () => {
+    const upload = vi.fn(async () => ({ status: 507, body: '{"detail":"not enough space on the data volume"}' }));
+    const api = new HttpApi({ storage: null, upload, fetch: vi.fn() as unknown as typeof fetch, uploadChunkBytes: 4 });
+    await expect(api.uploadVideoContent('vid', new Blob(['0123456789']))).rejects.toMatchObject({ status: 507, message: 'not enough space on the data volume' });
+    expect(upload).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('HttpApi event streams', () => {
   it('progress: forwards events and closes after done (so EventSource does not reconnect)', () => {
     const { api, sources } = setup();

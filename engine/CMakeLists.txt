@@ -67,6 +67,11 @@ add_library(pandora_core OBJECT
   ${PANDORA_FACTOR_SOURCES}
   ${PANDORA_FEATURE_SOURCES}
 )
+# Version stamp reported by `pandora-engine capabilities` ("git_sha"). Only one translation unit
+# sees it, so changing the stamp recompiles one file and relinks.
+set(PANDORA_GIT_SHA "unknown" CACHE STRING "Git commit the engine is built from")
+set_source_files_properties(src/solve/pipeline.cpp PROPERTIES
+  COMPILE_DEFINITIONS "PANDORA_GIT_SHA=\"${PANDORA_GIT_SHA}\"")
 target_include_directories(pandora_core PUBLIC src)
 target_link_libraries(pandora_core PUBLIC core Eigen3::Eigen nlohmann_json::nlohmann_json)
 # OpenMP through the compiler driver flag (not the imported target, which names libgomp.so by

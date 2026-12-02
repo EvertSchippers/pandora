@@ -79,6 +79,8 @@ class FfmpegFrameSource:
             raise VideoProbeError("ffprobe timed out") from None
         if out.returncode != 0:
             tail = (out.stderr.strip().splitlines() or ["unknown error"])[-1]
+            # ffprobe prefixes its message with the path on the volume: of no use to the client
+            tail = tail.replace(f"{self.blobs.path(source_key)}: ", "")
             raise VideoProbeError(f"not a readable video file: {tail}")
         data = json.loads(out.stdout or "{}")
         streams = data.get("streams") or []

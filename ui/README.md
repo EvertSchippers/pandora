@@ -15,6 +15,8 @@ npm run dev:demo      # dev server in demo mode (no server needed)
 npm run build         # type-check + production build to dist/
 npm run preview       # serve dist/ on :4173
 
+npm run api:generate  # regenerate src/core/api-generated.ts from ../contracts/openapi.yaml
+npm run api:check     # fail when that file is stale (CI)
 npm run lint          # ESLint, including the import-direction rules
 npm run typecheck     # tsc --noEmit
 npm test              # Vitest: core + adapters (Node) and component tests (jsdom)
@@ -24,8 +26,9 @@ node e2e/live-server.mjs <base-url> <video-file> [token] [camera-model]   # smok
 ```
 
 Playwright uses the Chromium that matches `@playwright/test` (1.63). To use another binary set
-`PW_CHROMIUM_PATH=/path/to/chromium`. A CI job `ui` runs: `npm ci`, `npm run lint`,
-`npm run typecheck`, `npm test`, `npm run e2e`.
+`PW_CHROMIUM_PATH=/path/to/chromium`. A CI job `ui` runs: `npm ci`, `npm run api:check`,
+`npm run lint`, `npm run typecheck`, `npm test`, `npm run e2e`, `npm run build`. The repository's
+end-to-end test (`e2e/test_stack.py`) runs `e2e/live-server.mjs` against the real stack.
 
 ## Demo mode
 
@@ -41,6 +44,7 @@ simulated processing, `&video=<file_id>` preselects a video. `?demo=0` forces th
 |---|---|---|
 | `VITE_PANDORA_API_BASE` | build | API base URL, default `/api/v1` (same origin) |
 | `VITE_PANDORA_DEMO` | build | `1` → always demo mode |
+| `VITE_PANDORA_GIT_SHA` | build | version stamp compiled into the bundle and written to `dist/version.json` (the Dockerfile passes the commit); shown under the logo next to the server's and engine's |
 | `PANDORA_API_URL` | `npm run dev` | where the dev server proxies `/api` to |
 | `PW_CHROMIUM_PATH` | e2e | Chromium executable for Playwright |
 
@@ -53,6 +57,8 @@ Authentication: when the server answers 401 the UI asks for the API token, keeps
 ```
 src/core/      pure TypeScript — no React, no DOM, no three.js (lint-enforced), tests run in Node
   api-types.ts       wire types of contracts/README.md §2, hand-written, all in this one file
+  api-generated.ts   the same types generated from contracts/openapi.yaml (never edited by hand)
+  api-contract.ts    compile-time check that the two agree (see the comment there for what is loosened)
   api-port.ts        ApiPort: the only way the core reaches the server
   app.ts             the store (zustand/vanilla) + use-cases: selectVideo, selectFrame, startAnnotation,
                      addDraftPoint, commitAnnotation, requestSolve, uploadVideo, …
@@ -75,8 +81,10 @@ e2e/           Playwright flow against demo mode, screenshot and live-server scr
 Import direction: `ui → core`, `adapters → core`, never the reverse; only `main.tsx` wires an
 adapter into the core.
 
-Switching to a generated client: replace `src/core/api-types.ts` by (or re-export from) the types
-generated from `contracts/openapi.yaml`; `HttpApi` is the only code that knows paths.
+The hand-written types stay the ones the code uses (open string enumerations, tuples); they are
+kept in step with `contracts/openapi.yaml` by `api-contract.ts`, which `tsc` checks. `HttpApi` is
+the only code that knows paths. Files larger than 16 MiB are uploaded in resumable chunks
+(`uploadChunkBytes`), with retries that continue where the server says the upload got to.
 
 ### Adding an annotation type
 

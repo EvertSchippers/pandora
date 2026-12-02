@@ -12,8 +12,10 @@ import numpy as np
 from pandora_server.app.context import (
     AppContext,
     init_poses_key,
+    keyframe_stride,
     relposes_key,
     solution_key,
+    track_lengths,
     track_sigma_rad,
     tracks_key,
 )
@@ -24,6 +26,7 @@ from pandora_server.domain.problem_builder import (
     RELPOSE_COLUMNS,
     BuiltProblem,
     VideoProblemInput,
+    apply_warm_start,
     build_problem,
 )
 from pandora_server.domain.solution import validate_solution, video_solution_from_engine
@@ -96,6 +99,9 @@ class SolveUseCases:
         sigmas = [s for s in (track_sigma_rad(ctx, v.video) for v in inputs) if s is not None]
         if sigmas:  # one value per problem: the coarsest video decides
             options.setdefault("track_sigma_rad", max(sigmas))
+        if "keyframe_stride" not in options:
+            lengths = [track_lengths(ctx, s.key) for s in slices]
+            options["keyframe_stride"] = keyframe_stride(ctx, np.concatenate(lengths) if lengths else [])
         built = build_problem(
             inputs,
             ctx.repo.list_features(),
@@ -105,7 +111,32 @@ class SolveUseCases:
             tracks_file="tracks.bin" if slices else None,
             options=options,
         )
+        if ctx.settings.warm_start and options.get("warm_start", True):
+            self._warm_start(built.problem, [v.video.solve_id for v in inputs])
         return built, slices, revisions
+
+    def _warm_start(self, problem: dict[str, Any], solve_ids: list[str | None]) -> None:
+        """Seed a re-solve with the previous engine solution.
+
+        Only when all videos of this solve were last solved together (one common solve): results
+        of separate solves live in unrelated world frames and would be a misleading start.
+        """
+        previous = set(solve_ids)
+        if len(previous) != 1 or None in previous:
+            return
+        key = f"{solve_prefix(str(solve_ids[0]))}/solution.json"
+        try:
+            if not self.ctx.blobs.exists(key):
+                return
+            solution = json.loads(self.ctx.blobs.read_bytes(key))
+            validate_solution(solution, require_world=True)
+            if solution.get("status") == "failed":
+                return
+        except (OSError, ValueError):
+            log.warning("previous solution %s is unreadable; solving cold", key)
+            return
+        warm = apply_warm_start(problem, solution)
+        log.info("warm start from solve %s: %d of %d trails", solve_ids[0], warm, len(problem["trails"]))
 
 
 class RunSolve:
@@ -136,6 +167,23 @@ class RunSolve:
             self._publish(dataclasses.replace(solve, status="failed", error=str(exc) or exc.__class__.__name__))
             raise
         self._publish(dataclasses.replace(solve, status="done", stage="done", fraction=1.0, summary=summary))
+        self._prune()
+
+    def _prune(self) -> None:
+        """Delete the working directories of old solves; they would otherwise grow without bound.
+
+        Kept: the newest ``keep_solves`` and every solve a video's current solution comes from
+        (the next solve is warm-started from it). The ``Solve`` records themselves stay.
+        """
+        ctx = self.ctx
+        try:
+            ids = ctx.repo.list_solve_ids()
+            keep = set(ids[-ctx.settings.keep_solves :]) | {v.solve_id for v in ctx.repo.list_videos() if v.solve_id}
+            for solve_id in ids:
+                if solve_id not in keep:
+                    ctx.blobs.delete_prefix(solve_prefix(solve_id))
+        except Exception:  # housekeeping must never fail a solve
+            log.exception("pruning old solve directories failed")
 
     def _run(self, job: JobContext, solve: Solve) -> dict[str, Any]:
         ctx = self.ctx

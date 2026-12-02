@@ -328,6 +328,14 @@ select.input {
   font-size: 11px;
 }
 
+.brand small.version {
+  color: var(--text-muted);
+  font-size: 9px;
+  font-family: ui-monospace, monospace;
+  opacity: 0.8;
+  cursor: help;
+}
+
 .brand em {
   margin-top: 2px;
   padding: 0 5px;

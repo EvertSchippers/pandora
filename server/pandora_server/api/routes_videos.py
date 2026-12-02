@@ -5,6 +5,7 @@ import dataclasses
 import os
 from collections.abc import AsyncIterator
 from typing import Any, Literal
+from urllib.parse import unquote
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
@@ -19,6 +20,22 @@ from pandora_server.domain.entities import DomainError
 router = APIRouter(tags=["videos"])
 
 _TERMINAL = ("done", "failed")
+
+
+def _filename(header: str | None) -> str | None:
+    """Base name from the ``X-Filename`` header (percent-encoded UTF-8; plain ASCII passes through)."""
+    if not header:
+        return None
+    name = os.path.basename(unquote(header.strip()).replace("\\", "/"))
+    name = "".join(ch for ch in name if ch.isprintable())[:255]
+    return name or None
+
+
+def _content_length(request: Request) -> int | None:
+    value = request.headers.get("content-length", "")
+    return int(value) if value.isdigit() else None
+
+
 _JPEG: dict[int | str, dict[str, Any]] = {
     200: {"content": {"image/jpeg": {"schema": {"type": "string", "format": "binary"}}}}
 }
@@ -52,11 +69,11 @@ def create_video(body: s.VideoCreate, uc: VideoUseCases = Depends(video_uc)) -> 
 async def upload_content(
     file_id: str,
     request: Request,
-    x_filename: str | None = Header(default=None, description="Original file name"),
+    x_filename: str | None = Header(default=None, description="Original file name, percent-encoded UTF-8"),
     uc: VideoUseCases = Depends(video_uc),
 ) -> Any:
-    filename = os.path.basename(x_filename.strip().replace("\\", "/"))[:255] if x_filename else None
-    key, writer = await run_in_threadpool(uc.begin_upload, file_id, filename)
+    filename = _filename(x_filename)
+    key, writer = await run_in_threadpool(uc.begin_upload, file_id, filename, _content_length(request))
     try:
         async for chunk in request.stream():
             if chunk:
@@ -67,6 +84,50 @@ async def upload_content(
     await run_in_threadpool(writer.close)
     video = await run_in_threadpool(uc.complete_upload, file_id, key, filename)
     return dataclasses.asdict(video)
+
+
+@router.get(
+    "/videos/{file_id}/content/chunks",
+    response_model=s.UploadStatus,
+    summary="Chunked upload: how many bytes have been received (where to resume)",
+)
+def upload_status(file_id: str, uc: VideoUseCases = Depends(video_uc)) -> Any:
+    return {"received": uc.upload_received(file_id), "video": None}
+
+
+@router.put(
+    "/videos/{file_id}/content/chunks",
+    response_model=s.UploadStatus,
+    summary="Chunked upload: append raw bytes at `offset`; `last=true` completes the file and starts processing",
+    description="Resumable alternative to `PUT /videos/{file_id}/content` for large files. Chunks must arrive in "
+    "order: `offset` has to equal the number of bytes received so far (409 otherwise; `GET` this path to learn "
+    "it). `offset=0` restarts the upload. A chunk that was cut off is kept up to the last byte received.",
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}},
+        }
+    },
+)
+async def upload_chunk(
+    file_id: str,
+    request: Request,
+    offset: int = Query(ge=0, description="Byte offset of this chunk in the file"),
+    last: bool = Query(default=False, description="This is the final chunk"),
+    x_filename: str | None = Header(default=None, description="Original file name, percent-encoded UTF-8"),
+    uc: VideoUseCases = Depends(video_uc),
+) -> Any:
+    writer = await run_in_threadpool(uc.begin_chunk, file_id, offset, _content_length(request))
+    try:
+        async for chunk in request.stream():
+            if chunk:
+                await run_in_threadpool(writer.write, chunk)
+    finally:
+        await run_in_threadpool(writer.close)  # what arrived stays: the client resumes after it
+    if last:
+        video = await run_in_threadpool(uc.complete_chunked_upload, file_id, _filename(x_filename))
+        return {"received": 0, "video": dataclasses.asdict(video)}
+    return {"received": await run_in_threadpool(uc.upload_received, file_id), "video": None}
 
 
 @router.get("/videos", response_model=list[s.Video])

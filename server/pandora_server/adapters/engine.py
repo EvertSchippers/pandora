@@ -218,7 +218,11 @@ class EngineSubprocessSolver:
             raise SolverError(f"engine '{command}' timed out after {self.timeout_s:.0f} s")
         if rc != 0:
             reason = "crashed with signal %d" % -rc if rc < 0 else f"exit code {rc}"
-            raise SolverError(f"engine '{command}' failed ({reason}): {self._error_from(list(stderr_tail))}")
+            detail = self._error_from(list(stderr_tail))
+            if rc == 2:
+                # exit code 2 = the engine rejected the problem itself (a server bug or version skew)
+                detail = f"invalid problem: {detail}"
+            raise SolverError(f"engine '{command}' failed ({reason}): {detail}")
         try:
             solution = json.loads(solution_path.read_text())
         except FileNotFoundError:

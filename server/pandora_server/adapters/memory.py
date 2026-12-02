@@ -219,6 +219,10 @@ class InMemoryRepository:
         with self._lock:
             return copy.deepcopy(self.solves.get(solve_id))
 
+    def list_solve_ids(self) -> list[str]:
+        with self._lock:
+            return list(self.solves)
+
 
 class InMemoryJobQueue:
     def __init__(self) -> None:
@@ -328,6 +332,9 @@ class InMemoryBlobStore:
         p = prefix.rstrip("/")
         for k in [k for k in self.blobs if k == p or k.startswith(p + "/")]:
             del self.blobs[k]
+
+    def disk_usage(self) -> tuple[int, int]:
+        return 1 << 40, 1 << 40
 
     def rename(self, src: str, dst: str) -> None:
         self.blobs[dst] = self.blobs.pop(src)

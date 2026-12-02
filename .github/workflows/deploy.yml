@@ -1,0 +1,112 @@
+# Deploy to Fly.io on every push to main: run the whole CI, then deploy the very image the
+# end-to-end test passed against.
+#
+# Needs one secret: FLY_API_TOKEN (an org-level token: `fly tokens create org`). Everything else
+# is optional — see README "Deploying":
+#   secrets:   PANDORA_API_TOKEN   the app's access token; when absent, a random one is generated
+#                                  on the first deploy and kept as a Fly secret
+#   variables: FLY_ORG (default "personal"), FLY_APP (default "pandora-toolbox"),
+#              FLY_REGION (default: primary_region of fly.toml)
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time; a newer push waits for the running one instead of cancelling it mid-way.
+concurrency:
+  group: deploy-fly
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  deploy:
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      FLY_APP: ${{ vars.FLY_APP || 'pandora-toolbox' }}
+      FLY_ORG: ${{ vars.FLY_ORG || 'personal' }}
+      FLY_REGION: ${{ vars.FLY_REGION }}
+      PANDORA_API_TOKEN: ${{ secrets.PANDORA_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: The deploy token is configured
+        run: |
+          if [ -z "$FLY_API_TOKEN" ]; then
+            echo "::error::Repository secret FLY_API_TOKEN is not set (create one with: fly tokens create org)"
+            exit 1
+          fi
+
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
+
+      - name: Create the app if it does not exist
+        run: |
+          if flyctl status --app "$FLY_APP" >/dev/null 2>&1; then
+            echo "app $FLY_APP exists"
+          else
+            echo "creating app $FLY_APP in organisation $FLY_ORG"
+            flyctl apps create "$FLY_APP" --org "$FLY_ORG"
+          fi
+
+      - name: Access token (PANDORA_API_TOKEN)
+        run: |
+          if [ -n "$PANDORA_API_TOKEN" ]; then
+            echo "setting the Fly secret from the repository secret"
+            flyctl secrets set --app "$FLY_APP" --stage "PANDORA_API_TOKEN=$PANDORA_API_TOKEN" >/dev/null
+          elif flyctl secrets list --app "$FLY_APP" --json | grep -q 'PANDORA_API_TOKEN'; then
+            echo "keeping the existing Fly secret"
+          else
+            echo "no token configured anywhere: generating a random one (read it with:"
+            echo "  fly ssh console -a $FLY_APP -C 'printenv PANDORA_API_TOKEN'   — see README)"
+            token="$(openssl rand -hex 24)"
+            echo "::add-mask::$token"
+            flyctl secrets set --app "$FLY_APP" --stage "PANDORA_API_TOKEN=$token" >/dev/null
+          fi
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.ci.outputs.image-artifact }}
+
+      - name: Push the tested image to the Fly registry
+        run: |
+          zstd -dc pandora-image.tar.zst | docker load
+          flyctl auth docker
+          docker tag pandora-toolbox:ci "registry.fly.io/$FLY_APP:$GITHUB_SHA"
+          docker push "registry.fly.io/$FLY_APP:$GITHUB_SHA"
+
+      # The first deploy creates the machine and the volume of [mounts] (initial_size in fly.toml).
+      - name: Deploy
+        run: |
+          flyctl deploy --app "$FLY_APP" --config fly.toml \
+            --image "registry.fly.io/$FLY_APP:$GITHUB_SHA" \
+            --ha=false --yes --wait-timeout 10m \
+            ${FLY_REGION:+--primary-region "$FLY_REGION"}
+
+      - name: Smoke test the live app
+        run: |
+          url="https://$FLY_APP.fly.dev"
+          for i in $(seq 1 30); do
+            if health="$(curl -fsS --max-time 10 "$url/healthz")"; then break; fi
+            echo "waiting for $url ($i)"; sleep 5
+          done
+          echo "$health"
+          echo "$health" | grep -q '"status":"ok"'
+          echo "$health" | grep -q "\"git_sha\":\"$GITHUB_SHA\""        # the new version is the one answering
+          echo "$health" | grep -q "\"engine_git_sha\":\"$GITHUB_SHA\""
+          echo "$health" | grep -q "\"ui_git_sha\":\"$GITHUB_SHA\""
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$url/api/v1/capabilities")" = 401   # the token is enforced
+          curl -fsS "$url/" | grep -qi '<!doctype html'                   # the UI is served
+          if [ -n "$PANDORA_API_TOKEN" ]; then
+            curl -fsS -H "Authorization: Bearer $PANDORA_API_TOKEN" "$url/api/v1/capabilities" | grep -q '"factors"'
+          fi

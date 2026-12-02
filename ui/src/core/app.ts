@@ -291,6 +291,8 @@ export function createApp(api: ApiPort, options: AppOptions = {}): App {
         const [capabilities, videos] = await Promise.all([api.getCapabilities(), api.listVideos()]);
         if (disposed) return;
         set({ capabilities, videos, phase: 'ready', authRequired: false });
+        // version stamps are informational: never block or fail the start-up on them
+        void api.getHealth().then((health) => { if (!disposed) set({ health }); }, () => undefined);
         const wanted = videos.find((v) => v.file_id === lastPreferred) ?? videos[0];
         await actions.selectVideo(wanted?.file_id ?? null);
       } catch (error) {

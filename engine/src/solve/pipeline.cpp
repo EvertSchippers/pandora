@@ -8,6 +8,10 @@
 #include "core/errors.h"
 #include "solve/stages.h"
 
+#ifndef PANDORA_GIT_SHA
+#define PANDORA_GIT_SHA "unknown"  // set by CMake (-DPANDORA_GIT_SHA=...), see CMakeLists.txt
+#endif
+
 namespace pandora {
 
 using nlohmann::json;
@@ -170,6 +174,7 @@ json capabilities() {
                        {"dense_prior", e.info.dense_prior}});
   }
   return {{"version", kEngineVersion},
+          {"git_sha", PANDORA_GIT_SHA},
           {"format_version", kFormatVersion},
           {"factors", FactorRegistry::instance().types(true)},
           {"feature_types", VertexRegistry::instance().geometryTypes()},
@@ -219,6 +224,72 @@ json runInit(const Problem& problem, const RunHooks& hooks) {
   return out;
 }
 
+namespace {
+
+// Cost of the explicit factors at the current estimate, each factor capped so that a few gross
+// residuals cannot hide a good fit of the rest (the optimiser's kernels do the same).
+double explicitCost(const Model& m) {
+  constexpr double kCap = 25.0;
+  double cost = 0;
+  for (const FactorEntry& e : m.factors) {
+    const double chi2 = e.factor->residualNow().squaredNorm();
+    cost += std::isfinite(chi2) ? std::min(chi2, kCap) : kCap;
+  }
+  return cost;
+}
+
+// Closed-form alignment, with a sanity check of warm-started world placements.
+//
+// A supplied S_world_trail / T_world_object is the result of an earlier solve. It is the best
+// start as long as the observations have changed little, but it can be far off: the earlier
+// solve may have had an arbitrary world frame (no position or yaw observation yet), or an
+// observation was corrected. Iterating from such a start can end in a local minimum. So both
+// starts are built — warm values kept, and everything aligned from scratch — and the one that
+// fits the explicit factors better is used.
+void alignWithWarmStartCheck(Model& m, std::vector<std::string>& diag) {
+  bool any_warm = false;
+  for (const TrailEntry& t : m.trails) any_warm = any_warm || t.has_S;
+  for (const ObjectEntry& o : m.objects) any_warm = any_warm || (o.has_pose && !o.fixed);
+
+  alignWorld(m, diag);
+  if (!any_warm || m.factors.empty()) return;
+
+  const double warm_cost = explicitCost(m);
+  std::vector<Sim3> trail_S;
+  std::vector<Pose> object_T;
+  for (const TrailEntry& t : m.trails) trail_S.push_back(t.S->sim3());
+  for (const ObjectEntry& o : m.objects) object_T.push_back(o.v->pose());
+
+  for (TrailEntry& t : m.trails) {
+    t.S->setToOriginImpl();
+    t.has_S = false;
+  }
+  for (ObjectEntry& o : m.objects) {
+    if (o.fixed) continue;
+    o.v->setToOriginImpl();
+    o.has_pose = false;
+  }
+  std::vector<std::string> cold_diag;
+  alignWorld(m, cold_diag);
+  const double cold_cost = explicitCost(m);
+  if (cold_cost < warm_cost) {
+    cold_diag.push_back("warm start discarded: the supplied world placement fits the observations worse than a "
+                        "fresh alignment (cost " + std::to_string(warm_cost) + " vs " + std::to_string(cold_cost) + ")");
+    diag = std::move(cold_diag);
+    return;
+  }
+  for (size_t i = 0; i < m.trails.size(); ++i) {
+    m.trails[i].S->setSim3(trail_S[i]);
+    m.trails[i].has_S = true;
+  }
+  for (size_t i = 0; i < m.objects.size(); ++i) {
+    m.objects[i].v->setPose(object_T[i]);
+    m.objects[i].has_pose = true;
+  }
+}
+
+}  // namespace
+
 json runSolve(const Problem& problem, const RunHooks& hooks) {
   const Clock clock;
   const Reporter rep{hooks};
@@ -233,7 +304,7 @@ json runSolve(const Problem& problem, const RunHooks& hooks) {
 
   rep.progress("align", kAlign0, "aligning trails and objects");
   std::vector<std::string> diag;
-  alignWorld(m, diag);
+  alignWithWarmStartCheck(m, diag);
   for (const auto& d : diag) rep.diag(d);
 
   GaugeFix gauge = analyseGauge(m);

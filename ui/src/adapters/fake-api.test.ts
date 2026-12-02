@@ -4,7 +4,7 @@ import type { Progress, Solve, ThumbnailEvent } from '../core/api-types';
 import { createCameraModel } from '../core/camera-models';
 import { residualSeverity } from '../core/colors';
 import { poseApply, poseInverse, sim3ComposePose } from '../core/math';
-import { FakeApi } from './fake-api';
+import { FakeApi, SCALE_NOTE } from './fake-api';
 
 let api: FakeApi;
 beforeEach(() => {
@@ -123,7 +123,7 @@ describe('FakeApi solve', () => {
     const sloppy = annotations[severities.indexOf('bad')]!;
     expect(sloppy).toMatchObject({ feature_id: 'sm-top', frame_id: 'demo-walk:180' });
     expect(solution.residuals.some((r) => r.kind === 'camera_observation')).toBe(true);
-    expect(solution.gauge_notes).toContain('scale is arbitrary: no scale or position observation');
+    expect(solution.gauge_notes).toContain(SCALE_NOTE);
   });
 
   it('solved features reproject onto their annotations', async () => {

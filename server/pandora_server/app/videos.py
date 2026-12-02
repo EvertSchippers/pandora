@@ -16,6 +16,7 @@ from pandora_server.domain.annotation_types import ANNOTATION_TYPES, OBSERVATION
 from pandora_server.domain.camera_models import CAMERA_MODELS
 from pandora_server.domain.entities import (
     ConflictError,
+    InsufficientStorageError,
     NotFoundError,
     Progress,
     Trail,
@@ -29,6 +30,11 @@ from pandora_server.domain.motion import MOTION_TYPES, VELOCITIES
 from pandora_server.domain.problem_builder import INITPOSE_COLUMNS
 from pandora_server.domain.registry import UnknownTypeError
 from pandora_server.domain.solution import initial_video_solution, trail_of_frame
+
+
+def upload_part_key(file_id: str) -> str:
+    return f"{video_prefix(file_id)}/upload.part"
+
 
 _EXT_RE = re.compile(r"\.[A-Za-z0-9]{1,8}$")
 
@@ -79,17 +85,63 @@ class VideoUseCases:
         ctx.hub.clear_progress(file_id)
 
     # --- upload -----------------------------------------------------------------------------------
-    def begin_upload(self, file_id: str, filename: str | None) -> tuple[str, BinaryIO]:
-        """Returns the blob key and a writer; call ``complete_upload`` after the last chunk."""
+    def _uploadable(self, file_id: str) -> Video:
         video = self.get(file_id)
         if video.status in ("processing", "ready"):
             raise ConflictError(f"video '{file_id}' already has content (status {video.status})")
+        return video
+
+    @staticmethod
+    def _source_key(file_id: str, filename: str | None) -> str:
         ext = ""
         if filename:
             m = _EXT_RE.search(filename)
             ext = m.group(0).lower() if m else ""
-        key = f"{video_prefix(file_id)}/source{ext}"
+        return f"{video_prefix(file_id)}/source{ext}"
+
+    def check_space(self, incoming_bytes: int | None) -> None:
+        """Refuse an upload that cannot fit, instead of failing somewhere in the middle of it."""
+        _total, free = self.ctx.blobs.disk_usage()
+        need = (incoming_bytes or 0) + self.ctx.settings.disk_reserve_bytes
+        if free < need:
+            raise InsufficientStorageError(
+                f"not enough space on the data volume: {free / 1e9:.2f} GB free, "
+                f"{(incoming_bytes or 0) / 1e9:.2f} GB incoming. Delete videos you no longer need or "
+                "extend the volume (it grows automatically only after its usage threshold is passed)."
+            )
+
+    def begin_upload(self, file_id: str, filename: str | None, size: int | None = None) -> tuple[str, BinaryIO]:
+        """Returns the blob key and a writer; call ``complete_upload`` after the last chunk."""
+        self._uploadable(file_id)
+        self.check_space(size)
+        key = self._source_key(file_id, filename)
         return key, self.ctx.blobs.open_write(key)
+
+    # Chunked (resumable) upload: chunks are appended to ``upload.part``; a chunk is accepted
+    # only at the current end of that file, so a client that lost a connection asks for
+    # ``upload_received`` and continues from there.
+    def upload_received(self, file_id: str) -> int:
+        self._uploadable(file_id)
+        key = upload_part_key(file_id)
+        return self.ctx.blobs.size(key) if self.ctx.blobs.exists(key) else 0
+
+    def begin_chunk(self, file_id: str, offset: int, size: int | None = None) -> BinaryIO:
+        self._uploadable(file_id)
+        blobs = self.ctx.blobs
+        key = upload_part_key(file_id)
+        if offset == 0:
+            blobs.truncate(key, 0)  # a fresh upload replaces an abandoned one
+        received = blobs.size(key) if blobs.exists(key) else 0
+        if offset != received:
+            raise ConflictError(f"chunk offset {offset} does not match the {received} bytes received so far")
+        self.check_space(size)
+        return blobs.open_append(key)
+
+    def complete_chunked_upload(self, file_id: str, filename: str | None) -> Video:
+        self._uploadable(file_id)
+        key = self._source_key(file_id, filename)
+        self.ctx.blobs.rename(upload_part_key(file_id), key)
+        return self.complete_upload(file_id, key, filename)
 
     def complete_upload(self, file_id: str, key: str, filename: str | None) -> Video:
         ctx = self.ctx
@@ -221,11 +273,18 @@ class VideoUseCases:
         }
 
     def health(self) -> dict[str, Any]:
-        version = self.engine_capabilities().get("version")
+        engine = self.engine_capabilities()
+        version, engine_sha = engine.get("version"), engine.get("git_sha")
+        total, free = self.ctx.blobs.disk_usage()
         return {
             "status": "ok",
             "version": __version__,
             "engine_version": version if isinstance(version, str) else None,
+            "git_sha": self.ctx.settings.git_sha,
+            "engine_git_sha": engine_sha if isinstance(engine_sha, str) else None,
+            "ui_git_sha": self.ctx.settings.ui_git_sha,
+            "data_total_bytes": total,
+            "data_free_bytes": free,
         }
 
 

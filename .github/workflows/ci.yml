@@ -1,0 +1,203 @@
+# CI: four independent jobs (contracts, engine, server, ui), then the image and the end-to-end
+# test against exactly that image. Also called by deploy.yml, which deploys the tested image.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches-ignore: [main] # pushes to main run this workflow through deploy.yml
+  workflow_call:
+    outputs:
+      image-artifact:
+        description: Name of the artifact that holds the tested image (docker save, zstd)
+        value: ${{ jobs.image.outputs.artifact }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  UV_VERSION: "0.11.32"
+  NODE_VERSION: "22"
+
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Schemas, fixtures and OpenAPI file are consistent
+        run: uv run --no-project --with pyyaml --with jsonschema python contracts/check.py
+
+  engine:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build ccache python3-jsonschema
+      - name: Cache third-party sources (FetchContent) and compiler output
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .ccache
+            engine/build/_deps/*-src
+            engine/build/_deps/*-subbuild
+            engine/build/asan/_deps/*-src
+            engine/build/asan/_deps/*-subbuild
+          key: engine-${{ runner.os }}-${{ hashFiles('engine/cmake/deps.cmake', 'engine/CMakeLists.txt') }}-${{ github.sha }}
+          restore-keys: |
+            engine-${{ runner.os }}-${{ hashFiles('engine/cmake/deps.cmake', 'engine/CMakeLists.txt') }}-
+      - name: Release build + tests, sanitizer build + tests, benchmark budgets
+        # The budgets of the engine issue (cold 60 s, warm 5 s) were measured on a 4-core VM
+        # (14 s / 4 s). Hosted runners are slower and noisier, so CI allows twice that: it is
+        # there to catch regressions by a factor, not to certify the numbers.
+        env:
+          PANDORA_BENCH_ARGS: --frames 3000 --tracks 500 --threads 2 --keyframe-stride 4 --budget-cold 120 --budget-warm 10
+        run: engine/tools/ci.sh "$(nproc)"
+      - run: ccache --show-stats
+
+  server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: server/uv.lock
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      - run: uv run lint-imports
+      # includes: the served OpenAPI document equals contracts/openapi.yaml; camera-model fixtures
+      - run: uv run pytest
+
+  ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci
+      - name: Generated API types are up to date with contracts/openapi.yaml
+        run: npm run api:check
+      - run: npm run lint
+      # includes api-contract.ts: the hand-written wire types are assignable to/from the generated ones
+      - run: npm run typecheck
+      # includes the camera-model fixtures of contracts/fixtures/camera_models
+      - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+      - run: npm run build
+
+  image:
+    needs: [contracts, engine, server, ui]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      artifact: pandora-image-${{ github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: pandora-toolbox:ci
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false
+      - name: The image starts, runs as an unprivileged user and reports its version
+        run: |
+          docker run -d --name smoke -p 127.0.0.1:8080:8080 pandora-toolbox:ci
+          for i in $(seq 1 60); do curl -fsS http://127.0.0.1:8080/healthz && break; sleep 1; done
+          curl -fsS http://127.0.0.1:8080/healthz | grep -q "\"git_sha\":\"${GITHUB_SHA}\""
+          docker exec smoke grep -Eq '^Uid:\s+10001\s' /proc/1/status   # the server is not root
+          docker rm -f smoke
+      - name: Save the image for the e2e and deploy jobs
+        run: docker save pandora-toolbox:ci | zstd -T0 -3 -o pandora-image.tar.zst
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pandora-image-${{ github.sha }}
+          path: pandora-image.tar.zst
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+
+  e2e:
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pandora-image-${{ github.sha }}
+      - name: Load the image
+        run: zstd -dc pandora-image.tar.zst | docker load
+      - name: ffmpeg (renders the test clips)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: server/uv.lock
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Test dependencies (server environment, Playwright)
+        run: |
+          (cd server && uv sync --frozen)
+          (cd ui && npm ci && npx playwright install --with-deps chromium)
+      - name: Server adapter against the engine binary of the image (golden problems, real schema)
+        run: |
+          id=$(docker create pandora-toolbox:ci)
+          docker cp "$id:/usr/local/bin/pandora-engine" "$RUNNER_TEMP/pandora-engine"
+          docker rm "$id"
+          cd server && PANDORA_ENGINE_BIN="$RUNNER_TEMP/pandora-engine" uv run pytest tests/test_real_engine.py -rs
+      - name: "End to end against the image: upload, track, annotate, solve, export; restart; cache; browser"
+        run: cd server && PANDORA_E2E_IMAGE=pandora-toolbox:ci uv run pytest ../e2e -s -rs
+      - name: Keep the browser screenshots when something failed
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-screenshots
+          path: ui/screenshots/
+          if-no-files-found: ignore
+          retention-days: 7

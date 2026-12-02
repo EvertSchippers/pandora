@@ -87,9 +87,9 @@ paths:
           anyOf:
           - type: string
           - type: 'null'
-          description: Original file name
+          description: Original file name, percent-encoded UTF-8
           title: X-Filename
-        description: Original file name
+        description: Original file name, percent-encoded UTF-8
       responses:
         '202':
           description: Successful Response
@@ -97,6 +97,109 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Video'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+  /api/v1/videos/{file_id}/content/chunks:
+    get:
+      tags:
+      - videos
+      summary: 'Chunked upload: how many bytes have been received (where to resume)'
+      operationId: upload_status
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+      parameters:
+      - name: file_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: File Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadStatus'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+    put:
+      tags:
+      - videos
+      summary: 'Chunked upload: append raw bytes at `offset`; `last=true` completes the file and starts processing'
+      description: 'Resumable alternative to `PUT /videos/{file_id}/content` for large files. Chunks must arrive
+        in order: `offset` has to equal the number of bytes received so far (409 otherwise; `GET` this path to learn
+        it). `offset=0` restarts the upload. A chunk that was cut off is kept up to the last byte received.'
+      operationId: upload_chunk
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+      parameters:
+      - name: file_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: File Id
+      - name: offset
+        in: query
+        required: true
+        schema:
+          type: integer
+          minimum: 0
+          description: Byte offset of this chunk in the file
+          title: Offset
+        description: Byte offset of this chunk in the file
+      - name: last
+        in: query
+        required: false
+        schema:
+          type: boolean
+          description: This is the final chunk
+          default: false
+          title: Last
+        description: This is the final chunk
+      - name: x-filename
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Original file name, percent-encoded UTF-8
+          title: X-Filename
+        description: Original file name, percent-encoded UTF-8
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UploadStatus'
         '422':
           description: Validation error
           content:
@@ -1317,6 +1420,31 @@ components:
           - type: string
           - type: 'null'
           title: Engine Version
+        git_sha:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Git Sha
+        engine_git_sha:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Engine Git Sha
+        ui_git_sha:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Ui Git Sha
+        data_total_bytes:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Data Total Bytes
+        data_free_bytes:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Data Free Bytes
       type: object
       required:
       - status
@@ -1713,6 +1841,23 @@ components:
       - end_index
       - frame_count
       title: Trail
+    UploadStatus:
+      properties:
+        received:
+          type: integer
+          minimum: 0.0
+          title: Received
+          description: bytes stored so far = offset of the next chunk
+        video:
+          anyOf:
+          - $ref: '#/components/schemas/Video'
+          - type: 'null'
+          description: 'set by the last chunk: processing has started'
+      type: object
+      required:
+      - received
+      title: UploadStatus
+      description: State of a chunked upload.
     Velocity:
       type: string
       enum:

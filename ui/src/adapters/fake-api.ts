@@ -4,9 +4,7 @@
 import { getRegisteredAnnotationTool } from '../core/annotation-tools';
 import { ApiError, UnauthorizedError, type ApiPort, type StreamHandlers, type Unsubscribe, type UploadOptions } from '../core/api-port';
 import type {
-  Annotation, AnnotationCreate, AnnotationFilter, AnnotationTypeCapability, CameraObservation, CameraObservationIn,
-  Capabilities, Feature, FrameInfo, Geometry, ObjectInfo, Pixel, PoseExportFormat, Progress, ProgressStage, Residual,
-  ScaleObservation, ScaleObservationIn, Solve, ThumbnailEvent, Trail, Video, VideoCreate, VideoSolution,
+  Annotation, AnnotationCreate, AnnotationFilter, AnnotationTypeCapability, CameraObservation, CameraObservationIn, Capabilities, Feature, FrameInfo, Geometry, Health, ObjectInfo, Pixel, PoseExportFormat, Progress, ProgressStage, Residual, ScaleObservation, ScaleObservationIn, Solve, ThumbnailEvent, Trail, Video, VideoCreate, VideoSolution,
 } from '../core/api-types';
 import { createCameraModel } from '../core/camera-models';
 import {
@@ -57,6 +55,8 @@ interface Stream {
   closed: boolean;
 }
 
+/** Wording of the engine (engine/src/solve/gauge.cpp). */
+export const SCALE_NOTE = 'scale is arbitrary: fixing it needs a scale observation, features of known size or two camera positions';
 const SOLVE_STAGES = ['init', 'local', 'align', 'global', 'report'];
 const frameIdOf = (fileId: string, index: number) => `${fileId}:${index}`;
 
@@ -466,9 +466,9 @@ export class FakeApi implements ApiPort {
     const objects = [...this.objects.values()].filter((o) => objectIds.has(o.object_id));
     const gauge: string[] = [];
     const positions = observations.filter((o) => o.position).length;
-    if (this.scaleObservations.length === 0 && positions < 2) gauge.push('scale is arbitrary: no scale or position observation');
+    if (this.scaleObservations.length === 0 && positions < 2) gauge.push(SCALE_NOTE);
     if (positions === 0) gauge.push('position is arbitrary: no position observation');
-    if (positions < 2 && !observations.some((o) => o.yaw)) gauge.push('heading is arbitrary: no yaw observation');
+    if (positions < 2 && !observations.some((o) => o.yaw)) gauge.push('yaw (heading) is arbitrary: fixing it needs a yaw observation or two camera positions that differ horizontally');
     return {
       file_id: spec.fileId,
       solve_id: solveId,
@@ -516,6 +516,10 @@ export class FakeApi implements ApiPort {
 
   setAuthToken(token: string | null): void {
     this.token = token;
+  }
+
+  getHealth(): Promise<Health> {
+    return this.call(() => ({ status: 'ok', version: 'fake-0.1.0', engine_version: 'fake', git_sha: null, engine_git_sha: null, ui_git_sha: null }));
   }
 
   getCapabilities(): Promise<Capabilities> {

@@ -443,7 +443,16 @@ def test_capabilities_and_health(api) -> None:  # type: ignore[no-untyped-def]
     }
     assert caps["engine"]["version"] == "fake-0"
     for path in (f"{V1}/healthz", "/healthz"):
-        assert client.get(path).json() == {"status": "ok", "version": caps["version"], "engine_version": "fake-0"}
+        health = client.get(path).json()
+        assert health.pop("data_total_bytes") >= health.pop("data_free_bytes") > 0
+        assert health == {
+            "status": "ok",
+            "version": caps["version"],
+            "engine_version": "fake-0",
+            "git_sha": None,
+            "engine_git_sha": None,
+            "ui_git_sha": None,
+        }
 
 
 def test_bearer_token_auth() -> None:

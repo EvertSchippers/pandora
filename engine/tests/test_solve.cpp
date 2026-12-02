@@ -276,6 +276,63 @@ TEST_CASE("warm start from a previous solution needs far fewer iterations", "[so
   REQUIRE(synth::comparePoses(redo, cold.scene.truth, synth::Gauge::kNone).rms_position < e0.rms_position + 0.02);
 }
 
+TEST_CASE("a warm start that no longer fits the observations is discarded", "[solve]") {
+  // What happens when the first solve had no world reference (arbitrary gauge) and the user then
+  // adds camera positions: the fed-back S_world_trail / T_world_object live in another world
+  // frame. Starting the optimisation there can end in a local minimum (objects turned the wrong
+  // way under the robust kernel), so the engine must notice and align from scratch instead.
+  synth::SceneConfig c;
+  c.trails = 2;
+  c.frames_per_trail = 40;
+  c.tracks_per_frame = 150;
+  c.camera_positions = 3;
+  const Run cold = solveScene("warm_stale", c);
+  REQUIRE(cold.solution.at("status") == "converged");
+  const auto e0 = synth::comparePoses(cold.solution, cold.scene.truth, synth::Gauge::kNone);
+
+  // the previous solution as seen from a different world frame: turned, moved and scaled, and
+  // every object additionally turned about itself
+  Sim3 G;
+  G.R = expSO3(Vec3(0.4, -1.1, 2.0));
+  G.t = Vec3(40.0, -25.0, 8.0);
+  G.s = 3.0;
+  json stale = cold.solution;
+  for (json& t : stale["trails"]) t["S_world_trail"] = sim3ToJson(G * sim3FromJson(t.at("S_world_trail"), "S"));
+  for (json& o : stale["objects"]) {
+    Pose p = poseFromJson(o.at("T_world_object"), "T");
+    p.R = G.R * p.R * expSO3(Vec3(0.0, 0.0, 2.5));
+    p.t = G * p.t;
+    o["T_world_object"] = poseToJson(p);
+  }
+  json problem = cold.scene.problem;
+  feedBack(problem, stale);
+  std::vector<std::string> diagnostics;
+  RunHooks hooks;
+  hooks.diagnostic = [&](const std::string& d) { diagnostics.push_back(d); };
+  const json redo = runSolve(parseProblem(problem, cold.dir), hooks);
+  REQUIRE(redo.at("status") == "converged");
+  const auto e = synth::comparePoses(redo, cold.scene.truth, synth::Gauge::kNone);
+  CAPTURE(e.rms_position, e0.rms_position, redo.at("summary").dump());
+  REQUIRE(e.rms_position < e0.rms_position + 0.02);
+  // from the stale placement itself the optimiser needs ~26 iterations for this scene
+  REQUIRE(redo.at("summary").at("iterations").get<int>() <= 10);
+  double worst = 0;
+  for (const json& f : redo.at("factors")) worst = std::max(worst, f.at("chi2").get<double>());
+  double worst0 = 0;
+  for (const json& f : cold.solution.at("factors")) worst0 = std::max(worst0, f.at("chi2").get<double>());
+  REQUIRE(worst < worst0 + 5.0);  // no annotation was left behind as an "outlier"
+  bool said_so = false;
+  for (const std::string& d : diagnostics) said_so = said_so || d.find("warm start discarded") != std::string::npos;
+  REQUIRE(said_so);
+
+  // a warm start that does fit is kept (and says nothing)
+  json fits = cold.scene.problem;
+  feedBack(fits, cold.solution);
+  diagnostics.clear();
+  REQUIRE(runSolve(parseProblem(fits, cold.dir), hooks).at("status") == "converged");
+  for (const std::string& d : diagnostics) REQUIRE(d.find("warm start discarded") == std::string::npos);
+}
+
 TEST_CASE("supplied (perturbed) frame poses are used as the initialisation", "[solve]") {
   synth::SceneConfig c;
   c.trails = 2;

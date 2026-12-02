@@ -287,3 +287,16 @@ class Health(Model):
     status: Literal["ok"]
     version: str
     engine_version: str | None
+    #: git commit of the server build, of the engine binary and of the UI bundle (null when unknown)
+    git_sha: str | None = None
+    engine_git_sha: str | None = None
+    ui_git_sha: str | None = None
+    data_total_bytes: int | None = None
+    data_free_bytes: int | None = None
+
+
+class UploadStatus(Model):
+    """State of a chunked upload."""
+
+    received: int = Field(ge=0, description="bytes stored so far = offset of the next chunk")
+    video: Video | None = Field(default=None, description="set by the last chunk: processing has started")

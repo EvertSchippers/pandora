@@ -66,7 +66,9 @@ COPY contracts/solution.schema.json contracts/problem.schema.json /app/contracts
 COPY --from=engine /build/pandora-engine /usr/local/bin/pandora-engine
 COPY --from=ui /src/ui/dist /app/ui
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
-RUN chmod 0755 /usr/local/bin/docker-entrypoint.sh /usr/local/bin/pandora-engine
+# Strip CRs in case the build context came from a Windows checkout (a CRLF shebang fails to exec).
+RUN sed -i 's/\r$//' /usr/local/bin/docker-entrypoint.sh \
+ && chmod 0755 /usr/local/bin/docker-entrypoint.sh /usr/local/bin/pandora-engine
 
 ARG GIT_SHA=unknown
 ENV PATH="/app/.venv/bin:${PATH}" \

@@ -12,7 +12,7 @@ from fastapi.responses import StreamingResponse
 
 from pandora_server.api import schemas as s
 from pandora_server.api.deps import Container, get_container, video_uc
-from pandora_server.api.sse import SSE_RESPONSE, sse_event, sse_response
+from pandora_server.api.sse import KEEPALIVE, KEEPALIVE_INTERVAL_S, SSE_RESPONSE, sse_event, sse_response
 from pandora_server.app.videos import VideoUseCases
 from pandora_server.domain.entities import DomainError
 
@@ -132,6 +132,8 @@ def thumbnail_stream(
 
     async def events() -> AsyncIterator[bytes]:
         sent = 0
+        loop = asyncio.get_running_loop()
+        last_write = loop.time()
         while True:
             try:
                 entries, complete = await run_in_threadpool(uc.thumbnail_entries, file_id, sent)
@@ -139,7 +141,11 @@ def thumbnail_stream(
                 return
             for i in range(0, len(entries), 256):
                 yield b"".join(sse_event("thumbnail", e) for e in entries[i : i + 256])
+                last_write = loop.time()
             sent += len(entries)
+            if loop.time() - last_write >= KEEPALIVE_INTERVAL_S:
+                yield KEEPALIVE
+                last_write = loop.time()
             if complete:
                 yield sse_event("end", {})
                 return

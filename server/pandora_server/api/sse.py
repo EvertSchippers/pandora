@@ -20,6 +20,11 @@ def sse_event(event: str, data: Any) -> bytes:
     return f"event: {event}\ndata: {json.dumps(data, separators=(',', ':'))}\n\n".encode()
 
 
+#: comment line that keeps idle connections open through proxies
+KEEPALIVE = b": keep-alive\n\n"
+KEEPALIVE_INTERVAL_S = 15.0
+
+
 def sse_response(events: AsyncIterator[bytes]) -> StreamingResponse:
     return StreamingResponse(
         events,

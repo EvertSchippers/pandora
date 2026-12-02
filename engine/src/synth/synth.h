@@ -58,6 +58,11 @@ struct SceneConfig {
   int keyframe_stride = 0;
   int threads = 0;
   int max_iterations = 50;
+
+  // recorded in truth.json so that consumers of a fixture know how to compare against it
+  std::string compare_gauge = "similarity";  // "none" | "rigid" | "similarity"
+  double tolerance_rms_position = 0.1;       // m, after gauge alignment
+  double tolerance_rms_rotation = 0.02;      // rad
 };
 
 struct Scene {

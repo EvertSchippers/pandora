@@ -9,7 +9,14 @@ from typing import Any
 
 import numpy as np
 
-from pandora_server.app.context import AppContext, init_poses_key, relposes_key, solution_key, tracks_key
+from pandora_server.app.context import (
+    AppContext,
+    init_poses_key,
+    relposes_key,
+    solution_key,
+    track_sigma_rad,
+    tracks_key,
+)
 from pandora_server.app.jobs import JobCancelledError, JobContext, JobInterruptedError
 from pandora_server.domain.entities import NotFoundError, Solve, ValidationError
 from pandora_server.domain.problem_builder import (
@@ -85,6 +92,10 @@ class SolveUseCases:
                 slices.append(TrackSlice(tracks_key(fid), frame_offset, track_offset))
             frame_offset += int(video.frame_count or 0)
             track_offset += int(video.track_count)
+        options = dict(ctx.settings.solver_options)
+        sigmas = [s for s in (track_sigma_rad(ctx, v.video) for v in inputs) if s is not None]
+        if sigmas:  # one value per problem: the coarsest video decides
+            options.setdefault("track_sigma_rad", max(sigmas))
         built = build_problem(
             inputs,
             ctx.repo.list_features(),
@@ -92,7 +103,7 @@ class SolveUseCases:
             [o for fid in revisions for o in ctx.repo.list_camera_observations(fid)],
             ctx.repo.list_scale_observations(),
             tracks_file="tracks.bin" if slices else None,
-            options=ctx.settings.solver_options,
+            options=options,
         )
         return built, slices, revisions
 

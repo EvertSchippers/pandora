@@ -6,6 +6,7 @@ file), forwards NDJSON progress from stdout, and returns the parsed ``solution.j
 
 from __future__ import annotations
 
+import atexit
 import json
 import logging
 import os
@@ -23,6 +24,16 @@ from pandora_server.ports import ProgressCallback, SolverError, SolverUnavailabl
 log = logging.getLogger(__name__)
 
 _CHUNK = 1 << 20  # records per copy chunk
+
+_running: set[subprocess.Popen[str]] = set()
+
+
+@atexit.register
+def _kill_running_engines() -> None:
+    """Do not leave an engine process behind when the server exits mid-solve."""
+    for proc in list(_running):
+        if proc.poll() is None:
+            proc.kill()
 
 
 def write_tracks(blobs: VolumeBlobStore, slices: Sequence[TrackSlice], dest: Path) -> int:
@@ -155,6 +166,7 @@ class EngineSubprocessSolver:
         except (FileNotFoundError, PermissionError) as exc:
             raise SolverUnavailableError(f"engine binary '{self.binary}' cannot be run: {exc}") from None
         assert proc.stdout is not None and proc.stderr is not None
+        _running.add(proc)
 
         stderr_tail: deque[str] = deque(maxlen=50)
         stderr_log = open(wd / "engine.stderr.log", "w")  # noqa: SIM115
@@ -195,6 +207,7 @@ class EngineSubprocessSolver:
             proc.wait()
             raise
         finally:
+            _running.discard(proc)
             timer.cancel()
             drainer.join(timeout=5)
             stderr_log.close()

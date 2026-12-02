@@ -16,6 +16,7 @@ from pandora_server.app.context import (
     init_poses_key,
     relposes_key,
     thumb_key,
+    track_sigma_rad,
     tracks_key,
     video_prefix,
 )
@@ -338,7 +339,12 @@ class ProcessVideo:
         ctx = self.ctx
         if trail.frame_count < 2:
             return [Pose()]
-        problem = build_init_problem(trail, relposes, "tracks.bin", ctx.settings.solver_options)
+        options = dict(ctx.settings.solver_options)
+        video = ctx.repo.get_video(trail.file_id)
+        sigma = track_sigma_rad(ctx, video) if video is not None else None
+        if sigma is not None:
+            options.setdefault("track_sigma_rad", sigma)
+        problem = build_init_problem(trail, relposes, "tracks.bin", options)
         slices = [TrackSlice(tracks_key(trail.file_id), 0, 0, trail.start_index, trail.end_index)]
         try:
             solution = ctx.solver.init(problem, slices, f"videos/{trail.file_id}/init/{k}", report)

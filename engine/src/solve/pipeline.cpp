@@ -63,7 +63,7 @@ void stageInit(Model& m, const Reporter& rep) {
   rep.progress("init", kInit0, "initialising " + std::to_string(nt) + " trail(s)");
   std::exception_ptr error;
   int done = 0;
-#pragma omp parallel for schedule(dynamic)
+#pragma omp parallel for schedule(dynamic) if (nt > 1)
   for (int t = 0; t < nt; ++t) {
     try {
       initTrail(m, t);
@@ -91,7 +91,8 @@ bool stageLocal(Model& m, const Reporter& rep, bool skip_warm, std::vector<BASta
   const std::vector<Pose> before = snapshotPoses(m);
   std::exception_ptr error;
   int done = 0;
-#pragma omp parallel for schedule(dynamic)
+  // several trails: one trail per thread; a single trail: g2o's own parallel loops
+#pragma omp parallel for schedule(dynamic) if (nt > 1)
   for (int t = 0; t < nt; ++t) {
     try {
       if (!(skip_warm && m.trails[t].warm)) {

@@ -8,7 +8,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from pandora_server.domain.entities import Progress, Solve
+from pandora_server.domain.camera_models import create_camera_model
+from pandora_server.domain.entities import Progress, Solve, Video, VideoInfo
 from pandora_server.ports import BlobStore, Clock, FrameSource, JobQueue, Repository, Solver, Tracker
 
 
@@ -69,6 +70,16 @@ class AppContext:
     id_factory: Callable[[], str] = new_id
     #: called after a job was enqueued (wakes the job runner)
     notify_jobs: Callable[[], None] = lambda: None
+
+
+def track_sigma_rad(ctx: AppContext, video: Video) -> float | None:
+    """1-sigma bearing noise of a video's tracks: half a pixel of its tracking image."""
+    if video.width is None or video.height is None or video.fps is None:
+        return None
+    info = VideoInfo(video.width, video.height, video.fps, video.frame_count)
+    track_width, _ = ctx.frames.tracking_size(info)
+    camera = create_camera_model(video.camera_model_type, video.camera_model_params, video.width, video.height)
+    return max(5e-4, 0.5 * camera.pixel_angle() * video.width / track_width)
 
 
 def video_prefix(file_id: str) -> str:

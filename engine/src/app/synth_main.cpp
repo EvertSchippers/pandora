@@ -7,6 +7,8 @@
 //                 [--cylinder] [--positions N] [--tilts N] [--yaws N] [--scale] [--priors]
 //                 [--supply-poses] [--keyframe-stride N] [--threads N] [--radius M] [--step M]
 //                 [--track-length FRAMES] [--max-iterations N]
+//                 [--gauge none|rigid|similarity] [--tol-position M] [--tol-rotation RAD]
+//                   (how to compare against truth.json; recorded in it)
 //
 //   pandora-synth compare --solution solution.json --truth truth.json [--gauge none|rigid|similarity]
 //     prints the pose errors of a solution against the ground truth as JSON
@@ -74,6 +76,9 @@ int main(int argc, char** argv) {
       else if (a == "--keyframe-stride") cfg.keyframe_stride = std::stoi(value());
       else if (a == "--threads") cfg.threads = std::stoi(value());
       else if (a == "--max-iterations") cfg.max_iterations = std::stoi(value());
+      else if (a == "--gauge") cfg.compare_gauge = value();
+      else if (a == "--tol-position") cfg.tolerance_rms_position = std::stod(value());
+      else if (a == "--tol-rotation") cfg.tolerance_rms_rotation = std::stod(value());
       else throw std::runtime_error("unknown argument " + a);
     }
     if (out.empty()) throw std::runtime_error("usage: pandora-synth --out DIR [options] (see the header of synth_main.cpp)");

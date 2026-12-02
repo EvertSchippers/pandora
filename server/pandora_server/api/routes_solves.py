@@ -11,7 +11,7 @@ from fastapi.responses import StreamingResponse
 
 from pandora_server.api import schemas as s
 from pandora_server.api.deps import Container, get_container, solve_uc, video_uc
-from pandora_server.api.sse import SSE_RESPONSE, sse_event, sse_response
+from pandora_server.api.sse import KEEPALIVE, KEEPALIVE_INTERVAL_S, SSE_RESPONSE, sse_event, sse_response
 from pandora_server.app.solving import SolveUseCases
 from pandora_server.app.videos import VideoUseCases
 from pandora_server.domain.entities import DomainError
@@ -44,6 +44,8 @@ def solve_events(
 
     async def events() -> AsyncIterator[bytes]:
         last: dict[str, Any] | None = None
+        loop = asyncio.get_running_loop()
+        last_write = loop.time()
         while True:
             try:
                 current = dataclasses.asdict(await run_in_threadpool(uc.get, solve_id))
@@ -52,6 +54,10 @@ def solve_events(
             if current != last:
                 yield sse_event("solve", current)
                 last = current
+                last_write = loop.time()
+            elif loop.time() - last_write >= KEEPALIVE_INTERVAL_S:
+                yield KEEPALIVE
+                last_write = loop.time()
             if current["status"] in ("done", "failed"):
                 return
             await asyncio.sleep(settings.sse_poll_s)

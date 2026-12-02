@@ -451,6 +451,10 @@ Scene generate(const SceneConfig& cfg) {
                  {"seed", cfg.seed},
                  {"camera", camera},
                  {"motion_type", cfg.motion},
+                 {"compare",
+                  {{"gauge", cfg.compare_gauge},
+                   {"rms_position_m", cfg.tolerance_rms_position},
+                   {"rms_rotation_rad", cfg.tolerance_rms_rotation}}},
                  {"frames", truth_frames},
                  {"objects", truth_objects},
                  {"features", truth_features}};

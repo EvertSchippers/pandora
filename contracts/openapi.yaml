@@ -1,0 +1,1926 @@
+# Pandora ToolBox HTTP API. Generated from the server (do not edit by hand):
+#   cd server && uv run python -m pandora_server.tools.export_openapi
+# Must agree with contracts/README.md §2; a server test fails when this file is out of date.
+openapi: 3.1.0
+info:
+  title: Pandora ToolBox API
+  description: 'HTTP API of the Pandora ToolBox server. See contracts/README.md §2. All errors are `{"detail": "..."}`.
+    Units: metres, radians, seconds.'
+  version: 0.1.0
+paths:
+  /api/v1/videos:
+    get:
+      tags:
+      - videos
+      summary: List Videos
+      operationId: list_videos
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/Video'
+                type: array
+                title: Response List Videos
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: &id001
+                $ref: '#/components/schemas/Error'
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+    post:
+      tags:
+      - videos
+      summary: Register a video (metadata)
+      operationId: create_video
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VideoCreate'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Video'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+  /api/v1/videos/{file_id}/content:
+    put:
+      tags:
+      - videos
+      summary: Upload the video file (raw bytes, streamed to disk); processing starts
+      operationId: upload_content
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+      parameters:
+      - name: file_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: File Id
+      - name: x-filename
+        in: header
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Original file name
+          title: X-Filename
+        description: Original file name
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Video'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+  /api/v1/videos/{file_id}:
+    get:
+      tags:
+      - videos
+      summary: Get Video
+      operationId: get_video
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+      parameters:
+      - name: file_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: File Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Video'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+    delete:
+      tags:
+      - videos
+      summary: Delete Video
+      operationId: delete_video
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+      parameters:
+      - name: file_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: File Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+  /api/v1/videos/{file_id}/progress:
+    get:
+      tags:
+      - videos
+      summary: 'SSE: event `progress` (data: Progress) immediately, then every 5 s; ends after `done`/`failed`'
+      operationId: progress_stream
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+      parameters:
+      - name: file_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: File Id
+      responses:
+        '200':
+          description: Server-sent event stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+  /api/v1/videos/{file_id}/thumbnails:
+    get:
+      tags:
+      - videos
+      summary: 'SSE: event `thumbnail` (data: ThumbnailEvent) for every available frame, then live; event `end`
+        (data: {}) when no more will come'
+      operationId: thumbnail_stream
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+      parameters:
+      - name: file_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: File Id
+      responses:
+        '200':
+          description: Server-sent event stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+  /api/v1/videos/{file_id}/frames:
+    get:
+      tags:
+      - videos
+      summary: List Frames
+      operationId: list_frames
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+      parameters:
+      - name: file_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: File Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/FrameInfo'
+                title: Response List Frames
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+  /api/v1/videos/{file_id}/trails:
+    get:
+      tags:
+      - videos
+      summary: List Trails
+      operationId: list_trails
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+      parameters:
+      - name: file_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: File Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Trail'
+                title: Response List Trails
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+  /api/v1/videos/{file_id}/solution:
+    get:
+      tags:
+      - videos
+      summary: Get Solution
+      operationId: get_solution
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+      parameters:
+      - name: file_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: File Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoSolution'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+  /api/v1/videos/{file_id}/poses:
+    get:
+      tags:
+      - videos
+      summary: Download the camera poses (`json`, or `blender` = Python import script)
+      operationId: export_poses
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+      parameters:
+      - name: file_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: File Id
+      - name: format
+        in: query
+        required: false
+        schema:
+          enum:
+          - json
+          - blender
+          type: string
+          default: json
+          title: Format
+      responses:
+        '200':
+          description: File download
+          content:
+            application/json:
+              schema:
+                type: object
+            text/x-python:
+              schema:
+                type: string
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+  /api/v1/thumbnails/{frame_id}:
+    get:
+      tags:
+      - videos
+      summary: Thumbnail (immutable)
+      operationId: get_thumbnail
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+      parameters:
+      - name: frame_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Frame Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+  /api/v1/frames/{frame_id}:
+    get:
+      tags:
+      - videos
+      summary: Full-resolution frame
+      operationId: get_frame
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+      parameters:
+      - name: frame_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Frame Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+  /api/v1/objects:
+    get:
+      tags:
+      - annotations
+      summary: List Objects
+      operationId: list_objects
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/ObjectInfo'
+                type: array
+                title: Response List Objects
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+  /api/v1/objects/{object_id}:
+    delete:
+      tags:
+      - annotations
+      summary: Delete an object with its features and annotations
+      operationId: delete_object
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+      parameters:
+      - name: object_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Object Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+  /api/v1/objects/{object_id}/annotations:
+    post:
+      tags:
+      - annotations
+      summary: Add an annotation; creates the object and the feature when unknown
+      operationId: add_annotation
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+      parameters:
+      - name: object_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Object Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnnotationCreate'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Annotation'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+  /api/v1/annotations:
+    get:
+      tags:
+      - annotations
+      summary: List Annotations
+      operationId: list_annotations
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+      parameters:
+      - name: file_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: File Id
+      - name: frame_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Frame Id
+      - name: object_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Object Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Annotation'
+                title: Response List Annotations
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+  /api/v1/annotations/{annotation_id}:
+    delete:
+      tags:
+      - annotations
+      summary: Delete Annotation
+      operationId: delete_annotation
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+      parameters:
+      - name: annotation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Annotation Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+  /api/v1/frames/{frame_id}/camera-observations:
+    post:
+      tags:
+      - annotations
+      summary: Add Camera Observation
+      operationId: add_camera_observation
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+      parameters:
+      - name: frame_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Frame Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CameraObservationIn'
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CameraObservation'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+  /api/v1/camera-observations:
+    get:
+      tags:
+      - annotations
+      summary: List Camera Observations
+      operationId: list_camera_observations
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+      parameters:
+      - name: file_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: File Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CameraObservation'
+                title: Response List Camera Observations
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+  /api/v1/camera-observations/{observation_id}:
+    delete:
+      tags:
+      - annotations
+      summary: Delete Camera Observation
+      operationId: delete_camera_observation
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+      parameters:
+      - name: observation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Observation Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+  /api/v1/scale-observations:
+    get:
+      tags:
+      - annotations
+      summary: List Scale Observations
+      operationId: list_scale_observations
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/ScaleObservation'
+                type: array
+                title: Response List Scale Observations
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+    post:
+      tags:
+      - annotations
+      summary: Add Scale Observation
+      operationId: add_scale_observation
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ScaleObservationIn'
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScaleObservation'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+  /api/v1/scale-observations/{observation_id}:
+    delete:
+      tags:
+      - annotations
+      summary: Delete Scale Observation
+      operationId: delete_scale_observation
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+      parameters:
+      - name: observation_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Observation Id
+      responses:
+        '204':
+          description: Successful Response
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+  /api/v1/solves:
+    post:
+      tags:
+      - solving
+      summary: 'Start a solve (default: all ready videos)'
+      operationId: start_solve
+      requestBody:
+        content:
+          application/json:
+            schema:
+              anyOf:
+              - $ref: '#/components/schemas/SolveCreate'
+              - type: 'null'
+              title: Body
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Solve'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+  /api/v1/solves/{solve_id}:
+    get:
+      tags:
+      - solving
+      summary: Get Solve
+      operationId: get_solve
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+      parameters:
+      - name: solve_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Solve Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Solve'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+  /api/v1/solves/{solve_id}/events:
+    get:
+      tags:
+      - solving
+      summary: 'SSE: event `solve` (data: Solve) on every change; ends after `done`/`failed`'
+      operationId: solve_events
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+      parameters:
+      - name: solve_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Solve Id
+      responses:
+        '200':
+          description: Server-sent event stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema: *id001
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+  /api/v1/capabilities:
+    get:
+      tags:
+      - misc
+      summary: Capabilities
+      operationId: capabilities
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Capabilities'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+      security:
+      - HTTPBearer: []
+      - APIKeyQuery: []
+  /api/v1/healthz:
+    get:
+      tags:
+      - misc
+      summary: Liveness (no auth)
+      operationId: healthz
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        default:
+          description: Error
+          content:
+            application/json:
+              schema: *id001
+components:
+  schemas:
+    Annotation:
+      properties:
+        annotation_id:
+          type: string
+          title: Annotation Id
+        object_id:
+          type: string
+          title: Object Id
+        feature_id:
+          type: string
+          title: Feature Id
+        annotation_type:
+          $ref: '#/components/schemas/AnnotationType'
+        frame_id:
+          type: string
+          title: Frame Id
+        file_id:
+          type: string
+          title: File Id
+        pixels:
+          items:
+            items:
+              type: number
+            type: array
+            maxItems: 2
+            minItems: 2
+            description: '[u, v], full-resolution pixels'
+          type: array
+          title: Pixels
+        sigma_px:
+          type: number
+          title: Sigma Px
+      type: object
+      required:
+      - annotation_id
+      - object_id
+      - feature_id
+      - annotation_type
+      - frame_id
+      - file_id
+      - pixels
+      - sigma_px
+      title: Annotation
+    AnnotationCreate:
+      properties:
+        annotation_type:
+          $ref: '#/components/schemas/AnnotationType'
+        annotation_params:
+          $ref: '#/components/schemas/AnnotationParams'
+      additionalProperties: false
+      type: object
+      required:
+      - annotation_type
+      - annotation_params
+      title: AnnotationCreate
+    AnnotationParams:
+      properties:
+        frame_id:
+          type: string
+          title: Frame Id
+        pixels:
+          items:
+            items:
+              type: number
+            type: array
+            maxItems: 2
+            minItems: 2
+            description: '[u, v], full-resolution pixels'
+          type: array
+          maxItems: 2
+          minItems: 1
+          title: Pixels
+        feature_id:
+          anyOf:
+          - type: string
+            pattern: ^[A-Za-z0-9_-]{1,64}$
+          - type: 'null'
+          title: Feature Id
+        geometry:
+          anyOf:
+          - $ref: '#/components/schemas/PointFeatureGeometry'
+          - $ref: '#/components/schemas/EdgeLineGeometry'
+          - $ref: '#/components/schemas/CylinderSilhouetteGeometry'
+          - type: 'null'
+          title: Geometry
+        free:
+          type: boolean
+          title: Free
+          default: false
+        sigma_px:
+          type: number
+          exclusiveMinimum: 0.0
+          title: Sigma Px
+          default: 2.0
+      additionalProperties: false
+      type: object
+      required:
+      - frame_id
+      - pixels
+      title: AnnotationParams
+    AnnotationType:
+      type: string
+      enum:
+      - point_feature
+      - edge_line
+      - cylinder_silhouette
+      title: AnnotationType
+    AnnotationTypeInfo:
+      properties:
+        type:
+          type: string
+          title: Type
+        pixel_count:
+          type: integer
+          title: Pixel Count
+        geometry_fields:
+          items:
+            type: string
+          type: array
+          title: Geometry Fields
+      type: object
+      required:
+      - type
+      - pixel_count
+      - geometry_fields
+      title: AnnotationTypeInfo
+    CameraModelInfo:
+      properties:
+        type:
+          type: string
+          title: Type
+        params:
+          items:
+            type: string
+          type: array
+          title: Params
+      type: object
+      required:
+      - type
+      - params
+      title: CameraModelInfo
+    CameraModelType:
+      type: string
+      enum:
+      - equirect_360
+      - pinhole
+      title: CameraModelType
+    CameraObservation:
+      properties:
+        observation_id:
+          type: string
+          title: Observation Id
+        frame_id:
+          type: string
+          title: Frame Id
+        file_id:
+          type: string
+          title: File Id
+        position:
+          anyOf:
+          - $ref: '#/components/schemas/PositionObservation'
+          - type: 'null'
+        tilt:
+          anyOf:
+          - $ref: '#/components/schemas/TiltObservation'
+          - type: 'null'
+        yaw:
+          anyOf:
+          - $ref: '#/components/schemas/YawObservation'
+          - type: 'null'
+      type: object
+      required:
+      - observation_id
+      - frame_id
+      - file_id
+      title: CameraObservation
+    CameraObservationIn:
+      properties:
+        position:
+          anyOf:
+          - $ref: '#/components/schemas/PositionObservation'
+          - type: 'null'
+        tilt:
+          anyOf:
+          - $ref: '#/components/schemas/TiltObservation'
+          - type: 'null'
+        yaw:
+          anyOf:
+          - $ref: '#/components/schemas/YawObservation'
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      title: CameraObservationIn
+    Capabilities:
+      properties:
+        version:
+          type: string
+          title: Version
+        camera_models:
+          items:
+            $ref: '#/components/schemas/CameraModelInfo'
+          type: array
+          title: Camera Models
+        motion_types:
+          items:
+            type: string
+          type: array
+          title: Motion Types
+        velocities:
+          items:
+            type: string
+          type: array
+          title: Velocities
+        annotation_types:
+          items:
+            $ref: '#/components/schemas/AnnotationTypeInfo'
+          type: array
+          title: Annotation Types
+        observation_types:
+          items:
+            type: string
+          type: array
+          title: Observation Types
+        engine:
+          additionalProperties: true
+          type: object
+          title: Engine
+      type: object
+      required:
+      - version
+      - camera_models
+      - motion_types
+      - velocities
+      - annotation_types
+      - observation_types
+      - engine
+      title: Capabilities
+    CylinderSilhouetteGeometry:
+      properties:
+        origin:
+          items:
+            type: number
+          type: array
+          maxItems: 3
+          minItems: 3
+          title: Origin
+        axis:
+          items:
+            type: number
+          type: array
+          maxItems: 3
+          minItems: 3
+          title: Axis
+        radius:
+          type: number
+          title: Radius
+      additionalProperties: false
+      type: object
+      required:
+      - origin
+      - axis
+      - radius
+      title: CylinderSilhouetteGeometry
+    EdgeLineGeometry:
+      properties:
+        point:
+          items:
+            type: number
+          type: array
+          maxItems: 3
+          minItems: 3
+          title: Point
+        direction:
+          items:
+            type: number
+          type: array
+          maxItems: 3
+          minItems: 3
+          title: Direction
+      additionalProperties: false
+      type: object
+      required:
+      - point
+      - direction
+      title: EdgeLineGeometry
+    Feature:
+      properties:
+        feature_id:
+          type: string
+          title: Feature Id
+        object_id:
+          type: string
+          title: Object Id
+        annotation_type:
+          $ref: '#/components/schemas/AnnotationType'
+        geometry:
+          anyOf:
+          - $ref: '#/components/schemas/PointFeatureGeometry'
+          - $ref: '#/components/schemas/EdgeLineGeometry'
+          - $ref: '#/components/schemas/CylinderSilhouetteGeometry'
+          - type: 'null'
+          title: Geometry
+        free:
+          type: boolean
+          title: Free
+      type: object
+      required:
+      - feature_id
+      - object_id
+      - annotation_type
+      - geometry
+      - free
+      title: Feature
+    FrameInfo:
+      properties:
+        frame_id:
+          type: string
+          title: Frame Id
+        index:
+          type: integer
+          title: Index
+        timestamp:
+          type: number
+          title: Timestamp
+        trail_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Trail Id
+      type: object
+      required:
+      - frame_id
+      - index
+      - timestamp
+      - trail_id
+      title: FrameInfo
+    Health:
+      properties:
+        status:
+          type: string
+          const: ok
+          title: Status
+        version:
+          type: string
+          title: Version
+        engine_version:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Engine Version
+      type: object
+      required:
+      - status
+      - version
+      - engine_version
+      title: Health
+    MotionType:
+      type: string
+      enum:
+      - stable_level
+      - stable_yaw
+      - handheld
+      title: MotionType
+    ObjectInfo:
+      properties:
+        object_id:
+          type: string
+          title: Object Id
+        features:
+          items:
+            $ref: '#/components/schemas/Feature'
+          type: array
+          title: Features
+      type: object
+      required:
+      - object_id
+      - features
+      title: ObjectInfo
+    PointFeatureGeometry:
+      properties:
+        offset:
+          items:
+            type: number
+          type: array
+          maxItems: 3
+          minItems: 3
+          title: Offset
+      additionalProperties: false
+      type: object
+      required:
+      - offset
+      title: PointFeatureGeometry
+    Pose:
+      properties:
+        t:
+          items:
+            type: number
+          type: array
+          maxItems: 3
+          minItems: 3
+          title: T
+        q:
+          items:
+            type: number
+          type: array
+          maxItems: 4
+          minItems: 4
+          title: Q
+          description: '[w, x, y, z]'
+      type: object
+      required:
+      - t
+      - q
+      title: Pose
+    PositionObservation:
+      properties:
+        value:
+          items:
+            type: number
+          type: array
+          maxItems: 3
+          minItems: 3
+          title: Value
+        accuracy:
+          type: number
+          exclusiveMinimum: 0.0
+          title: Accuracy
+          description: metres
+      additionalProperties: false
+      type: object
+      required:
+      - value
+      - accuracy
+      title: PositionObservation
+    Residual:
+      properties:
+        ref_id:
+          type: string
+          title: Ref Id
+        kind:
+          type: string
+          enum:
+          - annotation
+          - camera_observation
+          - scale_observation
+          title: Kind
+        type:
+          type: string
+          title: Type
+        chi2:
+          type: number
+          title: Chi2
+      type: object
+      required:
+      - ref_id
+      - kind
+      - type
+      - chi2
+      title: Residual
+    ScaleObservation:
+      properties:
+        object_a_id:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+          title: Object A Id
+        object_a_offset:
+          items:
+            type: number
+          type: array
+          maxItems: 3
+          minItems: 3
+          title: Object A Offset
+        object_b_id:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+          title: Object B Id
+        object_b_offset:
+          items:
+            type: number
+          type: array
+          maxItems: 3
+          minItems: 3
+          title: Object B Offset
+        distance_a_b:
+          type: number
+          exclusiveMinimum: 0.0
+          title: Distance A B
+          description: metres
+        accuracy:
+          type: number
+          exclusiveMinimum: 0.0
+          title: Accuracy
+          description: metres
+          default: 0.01
+        observation_id:
+          type: string
+          title: Observation Id
+      type: object
+      required:
+      - object_a_id
+      - object_a_offset
+      - object_b_id
+      - object_b_offset
+      - distance_a_b
+      - observation_id
+      title: ScaleObservation
+    ScaleObservationIn:
+      properties:
+        object_a_id:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+          title: Object A Id
+        object_a_offset:
+          items:
+            type: number
+          type: array
+          maxItems: 3
+          minItems: 3
+          title: Object A Offset
+        object_b_id:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+          title: Object B Id
+        object_b_offset:
+          items:
+            type: number
+          type: array
+          maxItems: 3
+          minItems: 3
+          title: Object B Offset
+        distance_a_b:
+          type: number
+          exclusiveMinimum: 0.0
+          title: Distance A B
+          description: metres
+        accuracy:
+          type: number
+          exclusiveMinimum: 0.0
+          title: Accuracy
+          description: metres
+          default: 0.01
+      additionalProperties: false
+      type: object
+      required:
+      - object_a_id
+      - object_a_offset
+      - object_b_id
+      - object_b_offset
+      - distance_a_b
+      title: ScaleObservationIn
+    Sim3:
+      properties:
+        t:
+          items:
+            type: number
+          type: array
+          maxItems: 3
+          minItems: 3
+          title: T
+        q:
+          items:
+            type: number
+          type: array
+          maxItems: 4
+          minItems: 4
+          title: Q
+          description: '[w, x, y, z]'
+        s:
+          type: number
+          title: S
+      type: object
+      required:
+      - t
+      - q
+      - s
+      title: Sim3
+    SolutionFeature:
+      properties:
+        feature_id:
+          type: string
+          title: Feature Id
+        object_id:
+          type: string
+          title: Object Id
+        annotation_type:
+          $ref: '#/components/schemas/AnnotationType'
+        geometry:
+          anyOf:
+          - $ref: '#/components/schemas/PointFeatureGeometry'
+          - $ref: '#/components/schemas/EdgeLineGeometry'
+          - $ref: '#/components/schemas/CylinderSilhouetteGeometry'
+          title: Geometry
+      type: object
+      required:
+      - feature_id
+      - object_id
+      - annotation_type
+      - geometry
+      title: SolutionFeature
+    SolutionFrame:
+      properties:
+        frame_id:
+          type: string
+          title: Frame Id
+        index:
+          type: integer
+          title: Index
+        trail_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Trail Id
+        T_world_frame:
+          $ref: '#/components/schemas/Pose'
+      type: object
+      required:
+      - frame_id
+      - index
+      - trail_id
+      - T_world_frame
+      title: SolutionFrame
+    SolutionObject:
+      properties:
+        object_id:
+          type: string
+          title: Object Id
+        T_world_object:
+          $ref: '#/components/schemas/Pose'
+      type: object
+      required:
+      - object_id
+      - T_world_object
+      title: SolutionObject
+    SolutionTrail:
+      properties:
+        trail_id:
+          type: string
+          title: Trail Id
+        S_world_trail:
+          $ref: '#/components/schemas/Sim3'
+      type: object
+      required:
+      - trail_id
+      - S_world_trail
+      title: SolutionTrail
+    Solve:
+      properties:
+        solve_id:
+          type: string
+          title: Solve Id
+        status:
+          type: string
+          enum:
+          - queued
+          - running
+          - done
+          - failed
+          title: Status
+        stage:
+          type: string
+          title: Stage
+        fraction:
+          type: number
+          maximum: 1.0
+          minimum: 0.0
+          title: Fraction
+        file_ids:
+          items:
+            type: string
+          type: array
+          title: File Ids
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error
+        summary:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Summary
+      type: object
+      required:
+      - solve_id
+      - status
+      - stage
+      - fraction
+      - file_ids
+      - error
+      - summary
+      title: Solve
+    SolveCreate:
+      properties:
+        file_ids:
+          anyOf:
+          - items:
+              type: string
+              pattern: ^[A-Za-z0-9_-]{1,64}$
+            type: array
+          - type: 'null'
+          title: File Ids
+      additionalProperties: false
+      type: object
+      title: SolveCreate
+    TiltObservation:
+      properties:
+        pitch:
+          type: number
+          title: Pitch
+        roll:
+          type: number
+          title: Roll
+        accuracy:
+          type: number
+          exclusiveMinimum: 0.0
+          title: Accuracy
+          description: radians
+      additionalProperties: false
+      type: object
+      required:
+      - pitch
+      - roll
+      - accuracy
+      title: TiltObservation
+    Trail:
+      properties:
+        trail_id:
+          type: string
+          title: Trail Id
+        start_index:
+          type: integer
+          title: Start Index
+        end_index:
+          type: integer
+          title: End Index
+        frame_count:
+          type: integer
+          title: Frame Count
+      type: object
+      required:
+      - trail_id
+      - start_index
+      - end_index
+      - frame_count
+      title: Trail
+    Velocity:
+      type: string
+      enum:
+      - slow
+      - fast
+      - timelapse
+      title: Velocity
+    Video:
+      properties:
+        file_id:
+          type: string
+          title: File Id
+        filename:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Filename
+        camera_model_type:
+          $ref: '#/components/schemas/CameraModelType'
+        camera_model_params:
+          additionalProperties:
+            type: number
+          type: object
+          title: Camera Model Params
+        motion_type:
+          $ref: '#/components/schemas/MotionType'
+        velocity:
+          $ref: '#/components/schemas/Velocity'
+        status:
+          type: string
+          enum:
+          - created
+          - processing
+          - ready
+          - failed
+          title: Status
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Error
+        width:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Width
+        height:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Height
+        fps:
+          anyOf:
+          - type: number
+          - type: 'null'
+          title: Fps
+        frame_count:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Frame Count
+        frames_available:
+          type: integer
+          title: Frames Available
+        revision:
+          type: integer
+          title: Revision
+        solution_revision:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Solution Revision
+      type: object
+      required:
+      - file_id
+      - filename
+      - camera_model_type
+      - camera_model_params
+      - motion_type
+      - velocity
+      - status
+      - error
+      - width
+      - height
+      - fps
+      - frame_count
+      - frames_available
+      - revision
+      - solution_revision
+      title: Video
+    VideoCreate:
+      properties:
+        file_id:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+          title: File Id
+        camera_model_type:
+          $ref: '#/components/schemas/CameraModelType'
+        camera_model_params:
+          additionalProperties:
+            type: number
+          type: object
+          title: Camera Model Params
+        motion_type:
+          $ref: '#/components/schemas/MotionType'
+        velocity:
+          $ref: '#/components/schemas/Velocity'
+      additionalProperties: false
+      type: object
+      required:
+      - file_id
+      - camera_model_type
+      - motion_type
+      - velocity
+      title: VideoCreate
+    VideoSolution:
+      properties:
+        file_id:
+          type: string
+          title: File Id
+        solve_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Solve Id
+        revision:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Revision
+        stale:
+          type: boolean
+          title: Stale
+        frames:
+          items:
+            $ref: '#/components/schemas/SolutionFrame'
+          type: array
+          title: Frames
+        trails:
+          items:
+            $ref: '#/components/schemas/SolutionTrail'
+          type: array
+          title: Trails
+        objects:
+          items:
+            $ref: '#/components/schemas/SolutionObject'
+          type: array
+          title: Objects
+        features:
+          items:
+            $ref: '#/components/schemas/SolutionFeature'
+          type: array
+          title: Features
+        residuals:
+          items:
+            $ref: '#/components/schemas/Residual'
+          type: array
+          title: Residuals
+        gauge_notes:
+          items:
+            type: string
+          type: array
+          title: Gauge Notes
+      type: object
+      required:
+      - file_id
+      - solve_id
+      - revision
+      - stale
+      - frames
+      - trails
+      - objects
+      - features
+      - residuals
+      - gauge_notes
+      title: VideoSolution
+    YawObservation:
+      properties:
+        value:
+          type: number
+          title: Value
+        accuracy:
+          type: number
+          exclusiveMinimum: 0.0
+          title: Accuracy
+          description: radians
+      additionalProperties: false
+      type: object
+      required:
+      - value
+      - accuracy
+      title: YawObservation
+    Error:
+      type: object
+      title: Error
+      required:
+      - detail
+      properties:
+        detail:
+          type: string
+          title: Detail
+  securitySchemes:
+    HTTPBearer:
+      type: http
+      description: '`Authorization: Bearer <PANDORA_API_TOKEN>`'
+      scheme: bearer
+    APIKeyQuery:
+      type: apiKey
+      description: Same token as a query parameter (for <img> and EventSource)
+      in: query
+      name: access_token

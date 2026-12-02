@@ -1,0 +1,452 @@
+{
+ "factors": [
+  {
+   "frame": "a:0",
+   "id": "p:0",
+   "sigma": 0.02,
+   "type": "level_prior"
+  },
+  {
+   "frame": "a:1",
+   "id": "p:1",
+   "sigma": 0.02,
+   "type": "level_prior"
+  },
+  {
+   "frame": "a:2",
+   "id": "p:2",
+   "sigma": 0.02,
+   "type": "level_prior"
+  },
+  {
+   "frame_a": "a:0",
+   "frame_b": "a:1",
+   "id": "p:3",
+   "sigma": 0.005,
+   "type": "yaw_walk_prior"
+  },
+  {
+   "frame_a": "a:1",
+   "frame_b": "a:2",
+   "id": "p:4",
+   "sigma": 0.005,
+   "type": "yaw_walk_prior"
+  },
+  {
+   "frame_a": "a:0",
+   "frame_b": "a:1",
+   "frame_c": "a:2",
+   "id": "p:5",
+   "sigma": 0.05,
+   "type": "motion_smoothness_prior"
+  },
+  {
+   "frame": "a:3",
+   "id": "p:6",
+   "sigma": 0.02,
+   "type": "level_prior"
+  },
+  {
+   "frame": "a:4",
+   "id": "p:7",
+   "sigma": 0.02,
+   "type": "level_prior"
+  },
+  {
+   "frame_a": "a:3",
+   "frame_b": "a:4",
+   "id": "p:8",
+   "sigma": 0.005,
+   "type": "yaw_walk_prior"
+  },
+  {
+   "bearing": [
+    0.0,
+    -0.0,
+    1.0
+   ],
+   "feature": "f_pt",
+   "frame": "a:1",
+   "id": "a:an1",
+   "sigma": 0.0031415926535897933,
+   "type": "point_feature"
+  },
+  {
+   "bearing": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "feature": "f_pt",
+   "frame": "b:2",
+   "id": "a:an2",
+   "sigma": 0.01,
+   "type": "point_feature"
+  },
+  {
+   "bearing_end": [
+    0.7071067811865476,
+    -0.7071067811865475,
+    4.329780281177467e-17
+   ],
+   "bearing_start": [
+    1.0,
+    -0.0,
+    6.123233995736766e-17
+   ],
+   "feature": "f_edge",
+   "frame": "a:4",
+   "id": "a:an3",
+   "sigma": 0.0031415926535897933,
+   "type": "edge_line"
+  },
+  {
+   "bearing_end": [
+    0.0,
+    0.7071067811865475,
+    0.7071067811865475
+   ],
+   "bearing_start": [
+    0.7071067811865475,
+    0.0,
+    0.7071067811865475
+   ],
+   "feature": "f_cyl",
+   "frame": "b:0",
+   "id": "a:an4",
+   "sigma": 0.0025,
+   "type": "cylinder_silhouette"
+  },
+  {
+   "bearing": [
+    -1.0,
+    -0.0,
+    6.123233995736766e-17
+   ],
+   "feature": "f_free",
+   "frame": "a:0",
+   "id": "a:an5",
+   "sigma": 0.0031415926535897933,
+   "type": "point_feature"
+  },
+  {
+   "frame": "a:0",
+   "id": "c:co1:camera_position",
+   "position": [
+    1.0,
+    2.0,
+    3.0
+   ],
+   "sigma": 0.05,
+   "type": "camera_position"
+  },
+  {
+   "frame": "b:1",
+   "id": "c:co2:camera_tilt",
+   "pitch": 0.1,
+   "roll": -0.2,
+   "sigma": 0.01,
+   "type": "camera_tilt"
+  },
+  {
+   "frame": "b:1",
+   "id": "c:co2:camera_yaw",
+   "sigma": 0.02,
+   "type": "camera_yaw",
+   "yaw": 1.5
+  },
+  {
+   "distance": 2.5,
+   "id": "s:so1",
+   "object_a": "door",
+   "object_b": "pole",
+   "offset_a": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "offset_b": [
+    0.0,
+    0.0,
+    1.0
+   ],
+   "sigma": 0.01,
+   "type": "scale_distance"
+  }
+ ],
+ "features": [
+  {
+   "free": false,
+   "geometry": {
+    "axis": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "origin": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "radius": 0.05
+   },
+   "id": "f_cyl",
+   "object": "pole",
+   "type": "cylinder_silhouette"
+  },
+  {
+   "free": false,
+   "geometry": {
+    "direction": [
+     0.0,
+     0.0,
+     1.0
+    ],
+    "point": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "id": "f_edge",
+   "object": "door",
+   "type": "edge_line"
+  },
+  {
+   "free": true,
+   "id": "f_free",
+   "object": "door",
+   "type": "point_feature"
+  },
+  {
+   "free": false,
+   "geometry": {
+    "offset": [
+     0.0,
+     0.0,
+     1.0
+    ]
+   },
+   "id": "f_pt",
+   "object": "door",
+   "type": "point_feature"
+  }
+ ],
+ "format_version": 1,
+ "objects": [
+  {
+   "fixed": false,
+   "id": "door"
+  },
+  {
+   "fixed": false,
+   "id": "pole"
+  }
+ ],
+ "options": {
+  "compute_covariance": false,
+  "huber_delta": 2.0,
+  "keyframe_stride": 0,
+  "max_iterations": 50,
+  "threads": 0,
+  "track_sigma_rad": 0.003
+ },
+ "tracks": {
+  "file": "tracks.bin"
+ },
+ "trails": [
+  {
+   "frames": [
+    {
+     "T_trail_frame": {
+      "q": [
+       1.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     "id": "a:0",
+     "index": 0
+    },
+    {
+     "T_trail_frame": {
+      "q": [
+       1.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "t": [
+       0.5,
+       0.0,
+       0.0
+      ]
+     },
+     "id": "a:1",
+     "index": 1
+    },
+    {
+     "T_trail_frame": {
+      "q": [
+       1.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "t": [
+       1.0,
+       0.0,
+       0.0
+      ]
+     },
+     "id": "a:2",
+     "index": 2
+    }
+   ],
+   "id": "a:t0",
+   "relative_poses": [
+    {
+     "from": 0,
+     "q": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "t_dir": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "to": 1
+    },
+    {
+     "from": 1,
+     "q": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "t_dir": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "to": 2
+    }
+   ]
+  },
+  {
+   "frames": [
+    {
+     "T_trail_frame": {
+      "q": [
+       1.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "t": [
+       1.5,
+       0.0,
+       0.0
+      ]
+     },
+     "id": "a:3",
+     "index": 3
+    },
+    {
+     "T_trail_frame": {
+      "q": [
+       1.0,
+       0.0,
+       0.0,
+       0.0
+      ],
+      "t": [
+       2.0,
+       0.0,
+       0.0
+      ]
+     },
+     "id": "a:4",
+     "index": 4
+    }
+   ],
+   "id": "a:t1",
+   "relative_poses": [
+    {
+     "from": 3,
+     "q": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "t_dir": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "to": 4
+    }
+   ]
+  },
+  {
+   "frames": [
+    {
+     "id": "b:0",
+     "index": 5
+    },
+    {
+     "id": "b:1",
+     "index": 6
+    },
+    {
+     "id": "b:2",
+     "index": 7
+    }
+   ],
+   "id": "b:t0",
+   "relative_poses": [
+    {
+     "from": 5,
+     "q": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "t_dir": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "to": 6
+    },
+    {
+     "from": 6,
+     "q": [
+      1.0,
+      0.0,
+      0.0,
+      0.0
+     ],
+     "t_dir": [
+      -1.0,
+      0.0,
+      0.0
+     ],
+     "to": 7
+    }
+   ]
+  }
+ ]
+}
